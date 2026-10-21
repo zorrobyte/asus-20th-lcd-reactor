@@ -246,7 +246,8 @@ if (native && benchSecs == 0)
     {
         while (!cts.IsCancellationRequested)
         {
-            Parallel.ForEach(links.Values, l => l.EnsureConnected());
+            // One screen at a time: heavy parallel ADB traffic (app updates) has hung the bottom AIO screen's adbd.
+            foreach (var l in links.Values) l.EnsureConnected();
             await Task.Delay(2000, cts.Token).ContinueWith(_ => { });
         }
     });

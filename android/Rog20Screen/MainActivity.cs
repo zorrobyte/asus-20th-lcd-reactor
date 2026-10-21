@@ -105,7 +105,9 @@ public class MainActivity : Activity
         if (_link.Latest is { } u && _link.SecondsSinceUpdate < StaleSeconds)
         {
             bool aio = _role != "gpu";
-            if (_role == "aio-bottom") canvas.Translate(0, -Panels.H); // lower half of the 2240x2160 AIO canvas
+            // Each AIO screen shows one half of the 2240x2160 AIO canvas; clipping skips drawing the other half.
+            canvas.ClipRect(new SKRect(0, 0, Panels.W, Panels.H));
+            if (_role == "aio-bottom") canvas.Translate(0, -Panels.H);
             Scenes.Draw(canvas, _link.State, aio, u.Scene, u.ShiftX, u.ShiftY);
         }
         else

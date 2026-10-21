@@ -105,7 +105,8 @@ public sealed class NativeLink : IDisposable
         if (have == want) return;
         Log($"updating screen app to {want} (screen has '{have}')");
 
-        string libs = Path.Combine(Path.GetTempPath(), $"rog20screen-libs-{want}");
+        // Per screen: the screens update in parallel and each deletes its folder afterwards.
+        string libs = Path.Combine(Path.GetTempPath(), $"rog20screen-libs-{_role}-{want}");
         Directory.CreateDirectory(libs);
         using (var zip = ZipFile.OpenRead(_apk))
             foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("lib/arm64-v8a/") && e.Name.EndsWith(".so")))
