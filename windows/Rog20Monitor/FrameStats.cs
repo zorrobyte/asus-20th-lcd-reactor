@@ -118,9 +118,12 @@ public sealed class FrameStats : IDisposable
         }
     }
 
-    /// <summary>"CrimsonDesert" -> "Crimson Desert", "eldenring_x64" -> "eldenring x64".</summary>
-    private static string SplitWords(string exe) =>
-        System.Text.RegularExpressions.Regex.Replace(exe.Replace('_', ' ').Replace('-', ' '), "(?<=[a-z])(?=[A-Z])", " ");
+    /// <summary>Exe path per process, looked up once (null if unreadable). Called under <see cref="_lock"/>.</summary>
+    private string? PathOf(int pid)
+    {
+        if (!_paths.TryGetValue(pid, out var path)) _paths[pid] = path = ImagePath(pid);
+        return path;
+    }
 
     /// <summary>
     /// True if Windows already knows the exe as a game (Game Bar's list), it's installed in a game store's library,
@@ -132,12 +135,7 @@ public sealed class FrameStats : IDisposable
     {
         if (_modes.TryGetValue(pid, out var mode) && mode.StartsWith("Hardware:", StringComparison.Ordinal))
             return true;
-        if (!_paths.TryGetValue(pid, out var path))
-        {
-            try { using var p = Process.GetProcessById(pid); path = p.MainModule?.FileName; }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { path = null; }
-            _paths[pid] = path;
-        }
+        var path = PathOf(pid);
         if (path == null) return false;
         if (GameFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase))) return true;
         return KnownGames().Contains(path);
@@ -211,7 +209,7 @@ public sealed class FrameStats : IDisposable
             var recent = list!.Skip(Math.Max(0, list!.Count - 240)).ToList();
             return _last = new GameFrames
             {
-                Name = SplitWords(Path.GetFileNameWithoutExtension(_names[_gamePid])),
+                Name = GameNames.For(PathOf(_gamePid), _names[_gamePid]),
                 Fps = 1000f / avgFt,
                 Low1 = 1000f / worst,
                 FrameTimeMs = avgFt,
@@ -261,6 +259,27 @@ public sealed class FrameStats : IDisposable
             .Select(d => Path.Combine(d.Trim(), "presentmon.exe")).FirstOrDefault(File.Exists);
     }
 
+    /// <summary>
+    /// Exe path via QueryFullProcessImageName, which needs only limited query rights. Process.MainModule reads
+    /// the process's memory, which anti-cheat (Helldivers 2's GameGuard) blocks, so it returned null for them.
+    /// </summary>
+    private static string? ImagePath(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new System.Text.StringBuilder(1024);
+            int size = sb.Capacity;
+            return QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString() : null;
+        }
+        finally { CloseHandle(h); }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr hProcess, int flags, System.Text.StringBuilder exeName, ref int size);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int pid);
 

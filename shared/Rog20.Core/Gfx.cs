@@ -68,6 +68,13 @@ public static class Gfx
         }
     }
 
+    /// <summary>Width <see cref="Label"/> would draw <paramref name="text"/> at.</summary>
+    public static float TextWidth(string text, float size, bool bold = false)
+    {
+        using var font = new SKFont(bold ? Bold : Semi, size);
+        return font.MeasureText(text);
+    }
+
     public static float Label(SKCanvas c, string text, float x, float y, float size, SKColor color,
         SKTextAlign align = SKTextAlign.Left, bool bold = false)
     {

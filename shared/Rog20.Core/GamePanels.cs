@@ -11,8 +11,13 @@ public static partial class Panels
     {
         var s = st.Now;
         Background(c, W, H);
-        Label(c, g.Name.ToUpperInvariant(), 60, 100, 68, Gold, bold: true);
-        Label(c, "GAME  ·  " + Elapsed(g.Since), W - 60, 100, 56, Dim, SKTextAlign.Right);
+        string since = "GAME  ·  " + Elapsed(g.Since);
+        float sinceW = Label(c, since, W - 60, 100, 56, Dim, SKTextAlign.Right);
+        // Long store names ("Metal Gear Solid - Master Collection Version") shrink to the space left of it.
+        string name = g.Name.ToUpperInvariant();
+        float room = W - 60 - sinceW - 60 - 60, size = 68, w = TextWidth(name, size, bold: true);
+        if (w > room) size = Math.Max(40, size * room / w);
+        Label(c, name, 60, 100, size, Gold, bold: true);
 
         var fps = new SKRect(48, 140, 1100, 800);
         Card(c, fps, "FPS");
