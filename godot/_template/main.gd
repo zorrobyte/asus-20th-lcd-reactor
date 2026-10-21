@@ -7,9 +7,10 @@ extends Node
 ##
 ## User args (after "--"):
 ##   --port=N            engine link: connect to 127.0.0.1:N, read JSON readings lines, send frames
-##                       ("RGF1" | u32 little-endian length | JPEG). Quits when the engine goes away.
+##                       ("RGF2" | u32 width | u32 height | u32 length | raw RGBA8 pixels, little-endian).
+##                       Quits when the engine goes away.
 ##   --size=WxH          render size (the engine passes 1120x540 for the 5090 panel, 1120x1080 for the AIO pair)
-##   --fps=N  --quality=Q  frame rate cap (24) and JPEG quality (0.85)
+##   --fps=N             frame rate cap (24)
 ##   --png=DIR --frames=N [--every=K]   offline preview: save N frames as PNG, one every K frames (6), then quit.
 ##                       Without --port it uses demo readings.
 ##   --allow-any-gpu     testing only
@@ -156,14 +157,14 @@ func _on_frame_post_draw() -> void:
 	rd.texture_get_data_async(tex, 0, func(data: PackedByteArray):
 		if quitting or peer == null or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 			return
-		var img := Image.create_from_data(sz.x, sz.y, false, Image.FORMAT_RGBA8, data)
-		img.convert(Image.FORMAT_RGB8)
-		var jpg := img.save_jpg_to_buffer(float(opt.quality))
+		# Raw RGBA8 straight from the readback: no encode here, no decode in the engine (~100 MB/s on loopback).
 		var hdr := StreamPeerBuffer.new()
 		hdr.big_endian = false
-		hdr.put_data("RGF1".to_ascii_buffer())
-		hdr.put_u32(jpg.size())
-		if peer.put_data(hdr.data_array) != OK or peer.put_data(jpg) != OK:
+		hdr.put_data("RGF2".to_ascii_buffer())
+		hdr.put_u32(sz.x)
+		hdr.put_u32(sz.y)
+		hdr.put_u32(data.size())
+		if peer.put_data(hdr.data_array) != OK or peer.put_data(data) != OK:
 			_quit("engine link write failed"))
 
 

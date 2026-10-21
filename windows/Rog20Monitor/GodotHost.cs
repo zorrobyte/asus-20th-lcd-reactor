@@ -16,7 +16,7 @@ namespace Rog20Monitor;
 ///
 /// Link, one localhost TCP connection per process, which Godot opens to the port given as --port:
 ///   PC -> Godot: one JSON line of readings every 250 ms (<see cref="ReadingsJson"/>).
-///   Godot -> PC: frames, each "RGF1" | u32 little-endian length | JPEG bytes.
+///   Godot -> PC: frames, each "RGF2" | u32 width | u32 height | u32 length | raw RGBA8, little-endian.
 /// </summary>
 public sealed class GodotHost : IDisposable
 {
@@ -31,6 +31,8 @@ public sealed class GodotHost : IDisposable
         public TcpClient? Client;
         public DateTime LastWanted = DateTime.UtcNow;
         public long Frames;
+        public long FramesAtLog;
+        public DateTime LoggedAt = DateTime.UtcNow;
     }
 
     private readonly Func<string> _readings;
@@ -85,6 +87,13 @@ public sealed class GodotHost : IDisposable
                 {
                     try { c.GetStream().Write(Encoding.UTF8.GetBytes(line)); }
                     catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+                    if (now - r.LoggedAt >= TimeSpan.FromSeconds(30))
+                    {
+                        long frames = Interlocked.Read(ref r.Frames);
+                        Log(r.Key, $"{(frames - r.FramesAtLog) / (now - r.LoggedAt).TotalSeconds:0.0} fps from Godot");
+                        r.FramesAtLog = frames;
+                        r.LoggedAt = now;
+                    }
                 }
             }
         }
@@ -100,6 +109,17 @@ public sealed class GodotHost : IDisposable
             Log(key, $"no Godot project at {dir}");
             _failedAt[key] = DateTime.UtcNow;
             return;
+        }
+        // A fresh checkout has no .godot import cache (it's not in git), and without it fonts and other
+        // resources fail to load: import once, synchronously, before the first run.
+        if (!Directory.Exists(Path.Combine(dir, ".godot")))
+        {
+            Log(key, "importing project resources (first run)");
+            using var import = Process.Start(new ProcessStartInfo(_godot!, $"--headless --path \"{dir}\" --import")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            });
+            if (import != null && !import.WaitForExit(120_000)) { try { import.Kill(); } catch { } }
         }
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -137,19 +157,22 @@ public sealed class GodotHost : IDisposable
             var client = r.Listener.AcceptTcpClient();
             client.NoDelay = true;
             lock (_gate) r.Client = client;
-            var stream = client.GetStream();
-            var header = new byte[8];
+            var stream = new BufferedStream(client.GetStream(), 1 << 20);
+            var header = new byte[16];
+            byte[] pixels = [];
             while (true)
             {
+                // "RGF2" | u32 width | u32 height | u32 length | raw RGBA8 (template main.gd).
                 stream.ReadExactly(header);
-                if (header[0] != 'R' || header[1] != 'G' || header[2] != 'F' || header[3] != '1')
+                if (header[0] != 'R' || header[1] != 'G' || header[2] != 'F' || header[3] != '2')
                     throw new InvalidDataException("bad frame header");
-                int length = BitConverter.ToInt32(header, 4);
-                if (length <= 0 || length > 32 << 20) throw new InvalidDataException($"bad frame length {length}");
-                var jpeg = new byte[length];
-                stream.ReadExactly(jpeg);
-                using var data = SKData.CreateCopy(jpeg);
-                var image = SKImage.FromEncodedData(data)?.ToRasterImage(ensurePixelData: true);
+                int w = BitConverter.ToInt32(header, 4), h = BitConverter.ToInt32(header, 8), length = BitConverter.ToInt32(header, 12);
+                if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || length != w * h * 4)
+                    throw new InvalidDataException($"bad frame {w}x{h}, {length} bytes");
+                if (pixels.Length != length) pixels = new byte[length];
+                stream.ReadExactly(pixels);
+                var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque);
+                var image = SKImage.FromPixelCopy(info, pixels);
                 if (image == null) continue;
                 ExternalFrames.Publish(r.Key, image);
                 if (Interlocked.Increment(ref r.Frames) == 1) Log(r.Key, "first frame received");

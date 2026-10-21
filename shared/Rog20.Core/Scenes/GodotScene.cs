@@ -29,7 +29,7 @@ public abstract class GodotScene : IScene
     {
         string key = ExternalFrames.Key(Id, target);
         ExternalFrames.Want(key);
-        using var frame = ExternalFrames.Latest(key);
+        var frame = ExternalFrames.Latest(key);
         if (frame != null)
         {
             c.Clear(SKColors.Black);
@@ -52,8 +52,12 @@ public static class ExternalFrames
     private sealed class Slot
     {
         public SKImage? Image;
-        public long Version;
+        // Replaced frames stay alive a few more frames: a draw that fetched one just before it was replaced
+        // finishes long before it's disposed (a draw takes milliseconds; frames arrive every ~40 ms).
+        public readonly Queue<SKImage> Retired = new();
     }
+
+    private const int RetireDepth = 4;
 
     private static readonly ConcurrentDictionary<string, Slot> Frames = new();
     private static readonly ConcurrentDictionary<string, DateTime> Requests = new();
@@ -74,31 +78,33 @@ public static class ExternalFrames
     public static void Publish(string key, SKImage image)
     {
         var slot = Frames.GetOrAdd(key, _ => new Slot());
-        SKImage? old;
         lock (slot)
         {
-            old = slot.Image;
+            if (slot.Image != null) slot.Retired.Enqueue(slot.Image);
             slot.Image = image;
-            slot.Version++;
+            while (slot.Retired.Count > RetireDepth) slot.Retired.Dequeue().Dispose();
         }
-        old?.Dispose();
     }
 
     /// <summary>
-    /// A copy of the newest frame, or null; dispose it when done. A copy (a few MB, cheap at 24 fps) so a
-    /// concurrent Publish can't free the pixels mid-draw.
+    /// The newest frame, or null. Owned by this class: don't dispose it, and draw it right away (it stays valid
+    /// for the next few published frames, far longer than a draw takes).
     /// </summary>
     public static SKImage? Latest(string key)
     {
         if (!Frames.TryGetValue(key, out var slot)) return null;
-        lock (slot)
-            return slot.Image?.PeekPixels() is { } pixels ? SKImage.FromPixelCopy(pixels) : null;
+        lock (slot) return slot.Image;
     }
 
     /// <summary>Drops a key's frame (its renderer stopped), so the "starting" card shows next time.</summary>
     public static void Clear(string key)
     {
         if (!Frames.TryRemove(key, out var slot)) return;
-        lock (slot) { slot.Image?.Dispose(); slot.Image = null; }
+        lock (slot)
+        {
+            // A draw may still hold the current frame; let it go to the finalizer rather than free it now.
+            slot.Image = null;
+            while (slot.Retired.Count > 0) slot.Retired.Dequeue().Dispose();
+        }
     }
 }

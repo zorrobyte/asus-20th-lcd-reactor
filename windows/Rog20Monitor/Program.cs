@@ -130,9 +130,10 @@ if (previewScene >= 0 && previewScene + 2 < args.Length)
             state.Push(sensors.Read());
             Scenes.Draw(scratch.Canvas, state, false, id, 0, 0);
             Scenes.Draw(scratch.Canvas, state, true, id, 0, 0);
-            using var a = ExternalFrames.Latest(ExternalFrames.Key(id, "gpu"));
-            using var b = ExternalFrames.Latest(ExternalFrames.Key(id, "aio"));
-            if (a != null && b != null) break;
+            var scene = (GodotScene)SceneRegistry.Find(id)!;
+            bool gpuReady = !scene.Targets.HasFlag(SceneTargets.Gpu) || ExternalFrames.Latest(ExternalFrames.Key(id, "gpu")) != null;
+            bool aioReady = !scene.Targets.HasFlag(SceneTargets.Aio) || ExternalFrames.Latest(ExternalFrames.Key(id, "aio")) != null;
+            if (gpuReady && aioReady) break;
             Thread.Sleep(200);
         }
     }

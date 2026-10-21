@@ -26,7 +26,8 @@ public static class DemoData
             CpuTemp = 48 + 24 * W(37, 1), Ccd1 = 46 + 24 * W(37, 1.2), Ccd2 = 42 + 20 * W(37, 1.5),
             CpuPower = 45 + 140 * cpuLoad / 100, CpuLoad = cpuLoad, CpuClock = 4700 + 700 * W(19),
             CoreLoads = Enumerable.Range(0, 32).Select(i => Math.Clamp(cpuLoad * (0.3f + 1.4f * W(7 + i % 11, i)), 0, 100)).ToArray(),
-            CorePowers = Enumerable.Range(0, 16).Select(i => 1.5f + 11 * cpuLoad / 100 * (0.5f + W(9 + i % 5, i))).ToArray(),
+            // Cores share about three quarters of package power (the rest is SoC, I/O and fabric), unevenly.
+            CorePowers = Enumerable.Range(0, 16).Select(i => (45 + 140 * cpuLoad / 100) * 0.75f / 16 * (0.55f + 0.9f * W(9 + i % 5, i))).ToArray(),
             CoreVids = Enumerable.Range(0, 16).Select(i => 0.9f + 0.35f * cpuLoad / 100 + 0.04f * W(5 + i % 3, i)).ToArray(),
             PumpRpm = 2780 + 60 * W(17), RadiatorFans = [980 + 300 * W(41), 990 + 300 * W(41, 0.2)],
             PumpDuty = 80, RadiatorFanDuty = [35 + 20 * W(41), 36 + 20 * W(41, 0.2)],

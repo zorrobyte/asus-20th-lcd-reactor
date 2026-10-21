@@ -6,9 +6,9 @@ namespace Rog20Monitor;
 /// <summary>
 /// Every logical CPU thread as a ribbon of heat flowing right to left: each row is a thread, each column half a
 /// second, the colour its load (dark at idle, gold when working, red when pinned). Rows are grouped by CCD, a live
-/// bar per thread sits at the "now" edge, and a side card gives load, clock, package temperature, the busier CCD
-/// and the busiest thread. The scene keeps its own short per-thread history (one per target, since the GPU panel
-/// and the AIO pair draw on different threads).
+/// bar per thread sits at the "now" edge, and rows are paired by physical core (Windows numbers a core's two SMT
+/// threads 2k and 2k+1, CCD1 first). AIO only: CCD1 fills the top screen and CCD2 the bottom, each beside a card of
+/// load and clock (top) or temperature and the CCD balance (bottom). The scene keeps its own short per-thread history.
 /// </summary>
 public sealed class ThreadsScene : IScene
 {
@@ -20,13 +20,16 @@ public sealed class ThreadsScene : IScene
     /// <summary>Columns kept; more than the widest grid shows.</summary>
     private const int Capacity = 128;
 
+    /// <summary>Left edge of the heat maps; the core labels sit in the margin before it.</summary>
+    private const float MapL = 840;
+
     public string Id => "threads";
     public string Name => "Threads";
-    public string Description => "All 32 CPU threads as a scrolling heat map grouped by CCD, with live per-thread bars, load, clock, package temperature and the busier CCD.";
-    public SceneTargets Targets => SceneTargets.Both;
+    public string Description => "All 32 CPU threads as a scrolling heat map, CCD1 on the top AIO screen and CCD2 below, paired by core, with live per-thread bars, load, clock, temperature and the CCD balance.";
+    public SceneTargets Targets => SceneTargets.Aio;
     public int Order => 43;
 
-    private readonly Lane _gpu = new(), _aio = new();
+    private readonly Lane _aio = new();
 
     // ---------------------------------------------------------------- per-target state
 
@@ -118,37 +121,6 @@ public sealed class ThreadsScene : IScene
 
     // ---------------------------------------------------------------- layouts
 
-    public void DrawGpu(SKCanvas c, DashboardState st)
-    {
-        var s = st.Now;
-        var loads = s.CoreLoads;
-        float frac = _gpu.Update(loads);
-        var m = Measure(loads);
-        Background(c, W, H);
-
-        // Left: the numbers.
-        var side = new SKRect(40, 40, 640, 1040);
-        Card(c, side, "CPU");
-        BigLoad(c, s, 100, 330, 230);
-        Bar(c, new SKRect(100, 372, 580, 400), st.Ease("thr.load", s.CpuLoad / 100f), LoadColor(s.CpuLoad));
-        Label(c, "CLOCK", 100, 500, 44, Dim);
-        Value(c, Ghz(s.CpuClock), "GHz", 100, 600, 104, Text);
-        Label(c, "PACKAGE", 580, 500, 44, Dim, SKTextAlign.Right);
-        Value(c, F0(s.CpuTemp), "°C", 580, 600, 104, TempColor(s.CpuTemp), SKTextAlign.Right);
-        Divider(c, 100, 580, 660);
-        Busier(c, m, 100, 580, 740, 830);
-        Peak(c, m, 100, 580, 910, 995);
-
-        // Right: the map, CCD1 above CCD2.
-        var main = new SKRect(680, 40, 2200, 1040);
-        Card(c, main);
-        int half = m.Half;
-        CcdHeader(c, "CCD 1", m.Avg1, s.Ccd1, m.Busier == 1, 730, 2160, 128);
-        Map(c, _gpu, frac, new SKRect(730, 160, 1880, 520), new SKRect(1920, 160, 2160, 520), 0, half, m.PeakIndex);
-        CcdHeader(c, "CCD 2", m.Avg2, s.Ccd2, m.Busier == 2, 730, 2160, 628);
-        Map(c, _gpu, frac, new SKRect(730, 660, 1880, 1000), new SKRect(1920, 660, 2160, 1000), half, m.N - half, m.PeakIndex);
-    }
-
     public void DrawAio(SKCanvas c, DashboardState st)
     {
         var s = st.Now;
@@ -171,7 +143,7 @@ public sealed class ThreadsScene : IScene
         var map1 = new SKRect(680, 40, 2200, 1040);
         Card(c, map1);
         CcdHeader(c, "CCD 1", m.Avg1, s.Ccd1, m.Busier == 1, 730, 2160, 130);
-        Map(c, _aio, frac, new SKRect(730, 170, 1860, 1000), new SKRect(1900, 170, 2160, 1000), 0, half, m.PeakIndex);
+        Map(c, _aio, frac, new SKRect(MapL, 176, 1860, 1000), new SKRect(1900, 176, 2160, 1000), 0, half, m.PeakIndex);
 
         // Bottom screen: temperature and the CCD balance, CCD2.
         const float b = H;
@@ -186,7 +158,7 @@ public sealed class ThreadsScene : IScene
         var map2 = new SKRect(680, b + 40, 2200, b + 1040);
         Card(c, map2);
         CcdHeader(c, "CCD 2", m.Avg2, s.Ccd2, m.Busier == 2, 730, 2160, b + 130);
-        Map(c, _aio, frac, new SKRect(730, b + 170, 1860, b + 1000), new SKRect(1900, b + 170, 2160, b + 1000), half, m.N - half, m.PeakIndex);
+        Map(c, _aio, frac, new SKRect(MapL, b + 176, 1860, b + 1000), new SKRect(1900, b + 176, 2160, b + 1000), half, m.N - half, m.PeakIndex);
     }
 
     // ---------------------------------------------------------------- measurements
@@ -245,6 +217,7 @@ public sealed class ThreadsScene : IScene
     private static void Peak(SKCanvas c, Metrics m, float l, float r, float yLabel, float yValue)
     {
         Label(c, "PEAK THREAD", l, yLabel, 44, Dim);
+        if (m.PeakIndex >= 0) Label(c, $"CORE {m.PeakIndex / 2}", r, yLabel, 44, GoldDim, SKTextAlign.Right, bold: true);
         Label(c, m.PeakIndex < 0 ? "--" : $"T{m.PeakIndex}", l, yValue, 84, Gold, bold: true);
         Value(c, F0(m.PeakLoad), "%", r, yValue, 84, m.PeakLoad >= 70 ? LoadColor(m.PeakLoad) : Text, SKTextAlign.Right);
     }
@@ -280,18 +253,31 @@ public sealed class ThreadsScene : IScene
     private static void Map(SKCanvas c, Lane lane, float frac, SKRect map, SKRect bars, int from, int count, int peak)
     {
         if (count <= 0) count = 16;
-        const float gap = 6;
-        float rowH = (map.Height + gap) / count, cellH = rowH - gap;
+        // Rows come in core pairs: a tight gap between a core's two threads, a wider one between cores.
+        const float gap = 6, pairGap = 22;
+        int pairs = (count + 1) / 2;
+        float cellH = (map.Height - (count - pairs) * gap - (pairs - 1) * pairGap) / count;
         float cw = 20;
 
         using var cell = new SKPaint { IsAntialias = false };
         using var round = new SKPaint { IsAntialias = true };
 
+        // Core labels in the left margin, the core with the busiest thread in gold.
+        for (int p = 0; p < pairs; p++)
+        {
+            int core = (from + p * 2) / 2;
+            float py0 = map.Top + p * (2 * cellH + gap + pairGap), py1 = py0 + 2 * cellH + gap;
+            bool hot = peak >= 0 && peak / 2 == core;
+            Label(c, $"C{core}", map.Left - 34, (py0 + py1) / 2 + 16, 46, hot ? Gold : Dim, SKTextAlign.Right, bold: hot);
+            round.Color = hot ? Gold : CardEdge;
+            c.DrawRoundRect(new SKRect(map.Left - 20, py0, map.Left - 12, py1), 4, 4, round);
+        }
+
         c.Save();
         for (int row = 0; row < count; row++)
         {
             int t = from + row;
-            float y0 = map.Top + row * rowH, y1 = y0 + cellH;
+            float y0 = map.Top + (row / 2) * (2 * cellH + gap + pairGap) + (row % 2) * (cellH + gap), y1 = y0 + cellH;
             var rowRect = new SKRect(map.Left, y0, map.Right, y1);
             float rad = Math.Min(10, cellH / 2);
 
@@ -320,11 +306,11 @@ public sealed class ThreadsScene : IScene
             }
             c.Restore();
 
-            // The busiest thread gets a gold tick in the margin, tying it to "PEAK THREAD".
+            // The busiest thread gets a gold outline, tying it to "PEAK THREAD".
             if (t == peak)
             {
-                round.Color = Gold;
-                c.DrawRoundRect(new SKRect(map.Left - 34, y0 - 3, map.Left - 20, y1 + 3), 5, 5, round);
+                using var ring = new SKPaint { Color = Gold, IsStroke = true, StrokeWidth = 4, IsAntialias = true };
+                c.DrawRoundRect(new SKRect(map.Right - 6 * cw, y0 - 2, map.Right + 2, y1 + 2), rad, rad, ring);
             }
 
             // Live bar.
