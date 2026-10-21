@@ -26,6 +26,13 @@ public class MainActivity : Activity
     /// <summary>Without an update for this long the PC is gone; show a dark idle screen instead of stale numbers.</summary>
     private const double StaleSeconds = 5;
 
+    /// <summary>
+    /// After this long without updates (or this long after launch without any) the app closes, handing the
+    /// screen back to HomeUI and its JPEG stream or standby video. The PC relaunches it when it reconnects.
+    /// </summary>
+    private const double StepAsideSeconds = 8, FirstUpdateSeconds = 20;
+    private bool _steppingAside;
+
     private readonly DataLink _link = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private string _role = "gpu", _viewKind = "";
@@ -111,6 +118,14 @@ public class MainActivity : Activity
         canvas.Restore();
         canvas.Flush();
         TrackFrame(start, w, h);
+
+        bool gone = _link.Latest == null ? _clock.Elapsed.TotalSeconds > FirstUpdateSeconds : _link.SecondsSinceUpdate > StepAsideSeconds;
+        if (gone && !_steppingAside)
+        {
+            _steppingAside = true;
+            Android.Util.Log.Info(Tag, "no data from the PC; closing so HomeUI shows");
+            RunOnUiThread(Finish);
+        }
     }
 
     private void TrackFrame(long start, int w, int h)

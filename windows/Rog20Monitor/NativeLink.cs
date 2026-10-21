@@ -45,8 +45,9 @@ public sealed class NativeLink : IDisposable
         {
             InstallIfNeeded();
             Adb($"forward tcp:{_localPort} tcp:{Wire.DevicePort}");
-            if (string.IsNullOrWhiteSpace(Adb($"shell pidof {Package}")))
-                Adb($"shell am start -n {Package}/{Activity} --es role {_role}");
+            // Always (re)launch: the app closes itself when the PC goes quiet, and on a running app this just
+            // brings it to the front (single-task activity).
+            Adb($"shell am start -n {Package}/{Activity} --es role {_role}");
 
             for (int i = 0; i < 20; i++) // the app needs a moment to start listening
             {
