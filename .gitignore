@@ -39,3 +39,4 @@ android/**/obj/
 godot/**/.godot/
 godot/**/out/
 android/Rog20Native/build/
+.claude/
