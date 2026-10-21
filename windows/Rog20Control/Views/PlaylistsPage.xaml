@@ -3,9 +3,21 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Rog20Control">
     <UserControl.Resources>
+        <!-- Pin button: lit gold with a filled pin while this row is held on the screen. -->
+        <Style x:Key="BtnPin" TargetType="Button" BasedOn="{StaticResource BtnIcon}">
+            <Setter Property="Content" Value="&#xE718;" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                    <Setter Property="Content" Value="&#xE842;" />
+                    <Setter Property="Foreground" Value="{StaticResource Gold}" />
+                    <Setter Property="Background" Value="{StaticResource GoldWash2}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <!-- One playlist entry -->
         <DataTemplate x:Key="EntryRow" DataType="{x:Type local:EntryModel}">
             <Border x:Name="row" CornerRadius="11" Padding="10,10,14,10" Margin="0,0,0,8" Background="{StaticResource Surface2}"
+                    Cursor="Hand" MouseLeftButtonUp="OnRowClick" ToolTip="Click to switch to this scene now"
                     BorderBrush="{StaticResource Edge}" BorderThickness="1">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -46,6 +58,7 @@
                               Margin="0,0,18,0" ToolTip="Include in the rotation" />
 
                     <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource BtnPin}" Command="{Binding Pin}" ToolTip="Keep only this scene (turns the playlist off)" Margin="0,0,6,0" />
                         <Button Style="{StaticResource BtnIcon}" Content="&#xE70E;" Command="{Binding Up}" ToolTip="Move up" />
                         <Button Style="{StaticResource BtnIcon}" Content="&#xE70D;" Command="{Binding Down}" ToolTip="Move down" />
                         <Button Style="{StaticResource BtnIcon}" Content="&#xE74D;" Command="{Binding RemoveMe}" ToolTip="Remove" Margin="6,0,0,0" />
@@ -80,6 +93,9 @@
                                 </Border>
                             </StackPanel>
                         </StackPanel>
+                        <Button Style="{StaticResource BtnSecondary}" Content="Resume playlist" Command="{Binding Resume}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Visibility="{Binding IsOverride, Converter={StaticResource VisibleWhen}}" />
                         <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding GameAuto}" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <StackPanel>
                                 <TextBlock Text="Game mode while a game runs" Style="{StaticResource Label}" HorizontalAlignment="Right" />

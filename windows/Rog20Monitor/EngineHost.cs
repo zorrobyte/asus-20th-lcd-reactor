@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace Rog20Monitor;
 
@@ -50,6 +51,8 @@ public sealed class EngineHost : IDisposable
     private readonly ControlServer _control = new();
     private readonly object _gate = new();
     private readonly Dictionary<string, (string Scene, DateTime? Until)> _shown = [];
+    private readonly Dictionary<string, TimeSpan> _offsets = [];
+    private readonly string _pinsPath; // pins.json next to settings.json: owned by the engine, so the app's saves of settings.json can't clobber it
     private readonly Dictionary<string, TargetStatus> _targets = ControlProtocol.Targets.ToDictionary(t => t, _ => new TargetStatus());
     private readonly int[] _frames = new int[ControlProtocol.Targets.Length];
     private readonly Queue<string> _log = new();
@@ -101,6 +104,8 @@ public sealed class EngineHost : IDisposable
         _overrides = CliFlags.Where(f => args.Contains(f.Flag)).ToArray();
         SettingsPath = Path.GetFullPath(_settingsArg ?? EngineSettings.DefaultPath);
         Settings = Load();
+        _pinsPath = Path.Combine(Path.GetDirectoryName(SettingsPath)!, "pins.json");
+        LoadPins();
         (_startScale, _startNative) = (Settings.Scale, Settings.Native);
         Console.WriteLine($"settings: {SettingsPath}" + (File.Exists(SettingsPath) ? "" : " (not found; using defaults)") +
                           (_overrides.Length > 0 ? $"; command line overrides {string.Join(", ", _overrides.Select(o => o.Name))}" : ""));
@@ -208,7 +213,8 @@ public sealed class EngineHost : IDisposable
             else if (game != null && screen.GameAuto) (scene, source) = ("game", "game");
             else
             {
-                var (entry, secondsLeft) = Playlist.At(screen.Playlist, DateTime.Now);
+                _offsets.TryGetValue(target, out var offset);
+                var (entry, secondsLeft) = Playlist.At(screen.Playlist, DateTime.Now + offset);
                 (scene, source, left) = (entry?.Scene ?? SceneRegistry.FallbackId, "playlist", entry == null ? 0 : secondsLeft);
             }
             var ts = _targets[target];
@@ -249,6 +255,47 @@ public sealed class EngineHost : IDisposable
         return lines;
     }
 
+    /// <summary>
+    /// Pins (a scene held until resumed, so no expiry) survive an engine restart or reboot: they're written to
+    /// pins.json whenever the set changes and read back at startup. Timed "show now" overrides are not kept.
+    /// </summary>
+    private void SavePins()
+    {
+        Dictionary<string, string> pins;
+        lock (_gate) pins = _shown.Where(kv => kv.Value.Until == null).ToDictionary(kv => kv.Key, kv => kv.Value.Scene);
+        try
+        {
+            if (pins.Count == 0) { File.Delete(_pinsPath); return; }
+            string tmp = _pinsPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, _pinsPath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} pins: couldn't save ({e.Message}); they'll be lost at the next restart");
+        }
+    }
+
+    private void LoadPins()
+    {
+        try
+        {
+            if (!File.Exists(_pinsPath)) return;
+            var pins = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(_pinsPath)) ?? [];
+            lock (_gate)
+                foreach (var (target, scene) in pins)
+                    if (ControlProtocol.Targets.Contains(target) && !string.IsNullOrWhiteSpace(scene))
+                    {
+                        _shown[target] = (scene, null);
+                        Console.WriteLine($"pinned [{target}] {scene} (restored from {Path.GetFileName(_pinsPath)})");
+                    }
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"pins: ignoring {_pinsPath} ({e.Message})");
+        }
+    }
+
     private void OnCommand(ControlMessage m)
     {
         bool known = m.Target is null || ControlProtocol.Targets.Contains(m.Target);
@@ -258,6 +305,14 @@ public sealed class EngineHost : IDisposable
                 lock (_gate) _shown[m.Target] = (m.Scene, m.Seconds > 0 ? DateTime.UtcNow.AddSeconds(m.Seconds) : null);
                 Console.WriteLine($"{DateTime.Now:HH:mm:ss} [{m.Target}] showing {m.Scene}" +
                                   (m.Seconds > 0 ? $" for {m.Seconds} s" : " until resumed") + " (control app)");
+                break;
+            case "goto" when known && m.Target != null:
+                lock (_gate)
+                {
+                    _shown.Remove(m.Target);
+                    _offsets[m.Target] = Playlist.OffsetTo(Settings.For(m.Target).Playlist, m.Index, DateTime.Now);
+                }
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} [{m.Target}] jumped to playlist entry {m.Index + 1} (control app)");
                 break;
             case "resume" when known:
                 lock (_gate)
@@ -274,6 +329,7 @@ public sealed class EngineHost : IDisposable
                 QuitRequested?.Invoke();
                 break;
         }
+        if (m.Type is "show" or "goto" or "resume") SavePins();
         SendStatus();
     }
 

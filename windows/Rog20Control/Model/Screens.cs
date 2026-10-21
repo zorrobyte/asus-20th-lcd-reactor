@@ -29,6 +29,7 @@ public sealed class ScreenModel : Observable
     private bool _gameAuto;
     private string _nowName = "", _nowSource = "", _fps = "";
     private bool _isOverride;
+    private EntryModel? _pinned;
 
     public ScreenModel(AppModel app, string target)
     {
@@ -81,6 +82,20 @@ public sealed class ScreenModel : Observable
     public string FpsText { get => _fps; private set => Set(ref _fps, value); }
     public bool IsOverride { get => _isOverride; private set => Set(ref _isOverride, value); }
 
+    /// <summary>Switches this screen to <paramref name="entry"/> now and lets the playlist carry on from it.</summary>
+    public void Jump(EntryModel entry)
+    {
+        if (!entry.Enabled) return;
+        _app.GoTo(Target, Entries.IndexOf(entry));
+    }
+
+    /// <summary>Keeps <paramref name="entry"/>'s scene on this screen, with the playlist off, until resumed.</summary>
+    public void Pin(EntryModel entry)
+    {
+        _pinned = entry;
+        _app.Pin(Target, entry.SceneId);
+    }
+
     public void UpdateNow(TargetStatus? status, bool live)
     {
         string id = status?.Scene is { Length: > 0 } s ? s : _app.Live.SceneFor(Target);
@@ -96,9 +111,21 @@ public sealed class ScreenModel : Observable
             _ => live ? "" : "ENGINE OFFLINE  ·  PLAYLIST PREVIEW",
         };
         FpsText = status != null ? $"{status.Fps:0.0} FPS" : "";
-        var (entry, _) = Playlist.At(Entries.Select(e => e.Entry).ToList(), DateTime.Now);
+        var list = Entries.Select(e => e.Entry).ToList();
+        var (entry, _) = Playlist.At(list, DateTime.Now);
+        if (status is { Source: "playlist" } && entry?.Scene != status.Scene)
+        {
+            // The engine's position can differ from the wall clock after a jump; find the entry it is on.
+            entry = list.FirstOrDefault(e => e.Enabled && e.Scene == status.Scene && e.Seconds >= status.SecondsLeft - 0.5) ?? entry;
+        }
         bool playlist = status == null || status.Source == "playlist";
         foreach (var e in Entries) e.IsNow = playlist && e.Entry == entry;
+
+        // Pinned = the engine holds a scene until resumed. Mark the row that was pinned, or the first row with that scene.
+        var pinned = status is { Source: "override", SecondsLeft: <= 0 }
+            ? (_pinned is { } p && Entries.Contains(p) && p.SceneId == status.Scene ? p : Entries.FirstOrDefault(e => e.SceneId == status.Scene))
+            : null;
+        foreach (var e in Entries) e.IsPinned = e == pinned;
     }
 
     private static string Clock(double seconds)
@@ -161,7 +188,7 @@ public sealed class ScreenModel : Observable
 public sealed class EntryModel : Observable
 {
     private readonly ScreenModel _screen;
-    private bool _isNow, _isFirst, _isLast;
+    private bool _isNow, _isPinned, _isFirst, _isLast;
     private string _number = "";
 
     public EntryModel(ScreenModel screen, PlaylistEntry entry)
@@ -171,11 +198,13 @@ public sealed class EntryModel : Observable
         Up = new Command(() => _screen.Move(this, -1), _ => !_isFirst);
         Down = new Command(() => _screen.Move(this, 1), _ => !_isLast);
         RemoveMe = new Command(() => _screen.Remove(this));
+        Pin = new Command(() => _screen.Pin(this));
         Longer = new Command(() => Seconds += Step(Seconds, up: true));
         Shorter = new Command(() => Seconds -= Step(Seconds, up: false), _ => Seconds > EngineSettings.MinSeconds);
     }
 
     public PlaylistEntry Entry { get; }
+    public void Jump() => _screen.Jump(this);
     public string Target => _screen.Target;
     public string SceneId => Entry.Scene;
     private IScene? Scene => SceneRegistry.Lookup(Entry.Scene, _screen.Kind);
@@ -186,6 +215,7 @@ public sealed class EntryModel : Observable
     public Command Up { get; }
     public Command Down { get; }
     public Command RemoveMe { get; }
+    public Command Pin { get; }
     public Command Longer { get; }
     public Command Shorter { get; }
 
@@ -227,6 +257,7 @@ public sealed class EntryModel : Observable
 
     /// <summary>The entry the playlist is on right now.</summary>
     public bool IsNow { get => _isNow; set => Set(ref _isNow, value); }
+    public bool IsPinned { get => _isPinned; set => Set(ref _isPinned, value); }
 
     internal void SetPosition(int index, int count)
     {

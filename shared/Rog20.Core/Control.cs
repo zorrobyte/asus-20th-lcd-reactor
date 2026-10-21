@@ -30,7 +30,7 @@ public static class ControlProtocol
 
 public sealed class ControlMessage
 {
-    /// <summary>hello, log, status, update | show, resume, reload, quit.</summary>
+    /// <summary>hello, log, status, update | show, goto, resume, reload, quit.</summary>
     public string Type = "";
 
     /// <summary>update, show, resume: "gpu" or "aio".</summary>
@@ -42,8 +42,11 @@ public sealed class ControlMessage
     /// <summary>show: the scene id.</summary>
     public string? Scene;
 
-    /// <summary>show: how long the override lasts; 0 = until resumed (or the engine restarts).</summary>
+    /// <summary>show: how long the override lasts; 0 = until resumed (a pin: kept across engine restarts and reboots in pins.json).</summary>
     public int Seconds;
+
+    /// <summary>goto: index into the target's playlist of the entry to jump to.</summary>
+    public int Index;
 
     /// <summary>log: one line of engine output.</summary>
     public string? Text;

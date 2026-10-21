@@ -140,6 +140,26 @@ public static class Playlist
         }
         return (last, 0);
     }
+
+    /// <summary>
+    /// How far to shift the clock so <see cref="At"/> lands at the start of entry <paramref name="index"/>;
+    /// zero if that entry is disabled or out of range.
+    /// </summary>
+    public static TimeSpan OffsetTo(IReadOnlyList<PlaylistEntry> entries, int index, DateTime local)
+    {
+        if (index < 0 || index >= entries.Count || !entries[index].Enabled || entries[index].Seconds <= 0) return TimeSpan.Zero;
+        long total = 0;
+        double start = 0;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (!entries[i].Enabled || entries[i].Seconds <= 0) continue;
+            if (i < index) start += entries[i].Seconds;
+            total += entries[i].Seconds;
+        }
+        double now = (local.Ticks / (double)TimeSpan.TicksPerSecond) % total;
+        double delta = (start - now) % total;
+        return TimeSpan.FromSeconds(delta < 0 ? delta + total : delta);
+    }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

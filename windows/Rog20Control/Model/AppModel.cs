@@ -233,6 +233,20 @@ public sealed class AppModel : Observable
         Client.Send(new ControlMessage { Type = "show", Target = target, Scene = scene, Seconds = Prefs.HoldSeconds });
     }
 
+    /// <summary>Keeps <paramref name="scene"/> on a target until the playlist is resumed.</summary>
+    public void Pin(string target, string scene)
+    {
+        if (!Client.Connected) return;
+        Client.Send(new ControlMessage { Type = "show", Target = target, Scene = scene, Seconds = 0 });
+    }
+
+    /// <summary>Jumps a target's playlist to entry <paramref name="index"/>; it carries on from there.</summary>
+    public void GoTo(string target, int index)
+    {
+        if (!Client.Connected) return;
+        Client.Send(new ControlMessage { Type = "goto", Target = target, Index = index });
+    }
+
     public void Resume(string target) => Client.Send(new ControlMessage { Type = "resume", Target = target });
 
     public int HoldSeconds
