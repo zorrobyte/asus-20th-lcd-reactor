@@ -1,0 +1,163 @@
+﻿using System.Diagnostics;
+using Rog20Monitor;
+using SkiaSharp;
+
+// Usage:
+//   Rog20Monitor                 stream dashboards to every connected Edition 20 screen
+//   Rog20Monitor --preview DIR   render each screen once to DIR as JPEG and exit
+//   Rog20Monitor --fps N         frames per second per screen (default 10)
+//   Rog20Monitor --poll MS       sensor poll interval in milliseconds (default 250)
+//   Rog20Monitor --scale S       frame size relative to the 2240x1080 panel (default 1.0). The screens
+//                                decode each JPEG on-device, so smaller frames display at higher rates.
+
+string? previewDir = null;
+int fps = 10, pollMs = 250;
+float scale = 1f;
+for (int i = 0; i < args.Length; i++)
+{
+    if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
+    else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
+    else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
+    else if (args[i] == "--scale" && i + 1 < args.Length)
+        scale = Math.Clamp(float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture), 0.25f, 1f);
+}
+int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
+
+using var sensors = new Sensors();
+var state = new DashboardState();
+state.Push(sensors.Read());
+
+if (previewDir != null)
+{
+    Thread.Sleep(1000); // throughput sensors need two samples
+    state.Push(sensors.Read());
+    Directory.CreateDirectory(previewDir);
+    foreach (var (name, jpeg) in RenderGpu(state).Concat(RenderAio(state)))
+        File.WriteAllBytes(Path.Combine(previewDir, name + ".jpg"), jpeg);
+    Console.WriteLine($"wrote previews to {previewDir}");
+    return;
+}
+
+if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
+    Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
+
+var screens = DiscoverScreens();
+if (screens.Count == 0)
+{
+    Console.Error.WriteLine("no ROG Edition 20 screens found");
+    return;
+}
+
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+var sensorLoop = Task.Run(async () =>
+{
+    var timer = new Stopwatch();
+    double totalMs = 0;
+    int reads = 0;
+    while (!cts.IsCancellationRequested)
+    {
+        timer.Restart();
+        state.Push(sensors.Read());
+        totalMs += timer.Elapsed.TotalMilliseconds;
+        if (++reads == 40)
+        {
+            Console.WriteLine($"sensor read: {totalMs / reads:0.0} ms average");
+            totalMs = 0;
+            reads = 0;
+        }
+        var wait = TimeSpan.FromMilliseconds(pollMs) - timer.Elapsed;
+        if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ContinueWith(_ => { });
+    }
+});
+
+Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
+
+// The GPU panel and the AIO pair run independent render/send loops so their work overlaps.
+var loops = new[]
+{
+    StreamLoop("gpu", () => RenderGpu(state)),
+    StreamLoop("aio", () => RenderAio(state)),
+};
+await Task.WhenAll(loops);
+await sensorLoop;
+foreach (var s in screens.Values) s.Dispose();
+
+Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => Task.Run(async () =>
+{
+    var frameTime = TimeSpan.FromSeconds(1.0 / fps);
+    var clock = Stopwatch.StartNew();
+    var statsStart = clock.Elapsed;
+    double renderMs = 0, sendMs = 0;
+    int frameCount = 0;
+    while (!cts.IsCancellationRequested)
+    {
+        var start = clock.Elapsed;
+        var frames = render();
+        var rendered = clock.Elapsed;
+        Parallel.ForEach(frames, f =>
+        {
+            if (screens.TryGetValue(f.Name, out var screen)) screen.Send(f.Jpeg);
+        });
+        renderMs += (rendered - start).TotalMilliseconds;
+        sendMs += (clock.Elapsed - rendered).TotalMilliseconds;
+        if (++frameCount == fps * 5)
+        {
+            double secs = (clock.Elapsed - statsStart).TotalSeconds;
+            Console.WriteLine($"[{label}] {frameCount / secs:0.0} fps actual; render {renderMs / frameCount:0} ms, " +
+                              $"send {sendMs / frameCount:0} ms per frame; jpeg {string.Join("/", frames.Select(f => f.Jpeg.Length / 1024))} KB");
+            (frameCount, renderMs, sendMs, statsStart) = (0, 0, 0, clock.Elapsed);
+        }
+        var wait = frameTime - (clock.Elapsed - start);
+        if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ContinueWith(_ => { });
+    }
+});
+
+// Layouts are authored at 2240x1080 and drawn scaled onto a frameW x frameH surface.
+List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
+{
+    using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH));
+    surface.Canvas.Scale(scale);
+    Panels.Gpu(surface.Canvas, st);
+    using var img = surface.Snapshot();
+    return [("gpu", Encode(img))];
+}
+
+// Renders the AIO as one tall canvas and encodes the two halves in parallel.
+List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
+{
+    using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH * 2));
+    surface.Canvas.Scale(scale);
+    Panels.Aio(surface.Canvas, st);
+    using var img = surface.Snapshot();
+    byte[]? top = null, bottom = null;
+    Parallel.Invoke(
+        () => { using var half = img.Subset(new SKRectI(0, 0, frameW, frameH)); top = Encode(half); },
+        () => { using var half = img.Subset(new SKRectI(0, frameH, frameW, frameH * 2)); bottom = Encode(half); });
+    return [("aio-top", top!), ("aio-bottom", bottom!)];
+}
+
+static byte[] Encode(SKImage img)
+{
+    using var data = img.Encode(SKEncodedImageFormat.Jpeg, 88);
+    return data.ToArray();
+}
+
+// GPU panel = 0B05:1E5A; AIO screens = 0B05:1E2C, told apart by product string
+// ("HID Interface USB2" is the top screen, "USB1" the bottom one).
+static Dictionary<string, AsusScreen> DiscoverScreens()
+{
+    var found = new Dictionary<string, AsusScreen>();
+    foreach (var d in AsusScreen.Enumerate())
+    {
+        string serial = AsusScreen.SafeSerial(d), product = "";
+        try { product = d.GetProductName(); } catch { }
+        string? name = d.ProductID == AsusScreen.PidAstral ? "gpu"
+            : product.EndsWith("USB2") ? "aio-top"
+            : product.EndsWith("USB1") ? "aio-bottom"
+            : null;
+        if (name != null && !found.ContainsKey(name)) found[name] = new AsusScreen(name, serial);
+    }
+    return found;
+}
