@@ -9,17 +9,25 @@ using SkiaSharp;
 //   Rog20Monitor --poll MS       sensor poll interval in milliseconds (default 250)
 //   Rog20Monitor --scale S       frame size relative to the 2240x1080 panel (default 1.0). The screens
 //                                decode each JPEG on-device, so smaller frames display at higher rates.
+//   Rog20Monitor --bench SECS    run sensors and both render loops for SECS seconds without opening
+//                                any screen, then print per-component CPU time
 
 string? previewDir = null;
-int fps = 10, pollMs = 250;
+int fps = 10, pollMs = 250, benchSecs = 0;
 float scale = 1f;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
+    else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
     else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
     else if (args[i] == "--scale" && i + 1 < args.Length)
         scale = Math.Clamp(float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture), 0.25f, 1f);
+    else
+    {
+        Console.Error.WriteLine($"unknown or incomplete argument: {args[i]}");
+        return 2;
+    }
 }
 int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
 
@@ -35,20 +43,48 @@ if (previewDir != null)
     foreach (var (name, jpeg) in RenderGpu(state).Concat(RenderAio(state)))
         File.WriteAllBytes(Path.Combine(previewDir, name + ".jpg"), jpeg);
     Console.WriteLine($"wrote previews to {previewDir}");
-    return;
+    return 0;
 }
 
-if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
-    Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
-
-var screens = DiscoverScreens();
-if (screens.Count == 0)
+// Bench mode never enumerates or opens any HID device.
+Dictionary<string, AsusScreen> screens = [];
+if (benchSecs == 0)
 {
-    Console.Error.WriteLine("no ROG Edition 20 screens found");
-    return;
+    if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
+        Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
+    screens = DiscoverScreens();
+    if (screens.Count == 0)
+    {
+        Console.Error.WriteLine(AsusScreen.HidDisabled ? "HID disabled by ROG20_NO_HID=1" : "no ROG Edition 20 screens found");
+        return 1;
+    }
 }
 
 using var cts = new CancellationTokenSource();
+if (benchSecs > 0)
+{
+    Console.WriteLine($"bench mode: no screens are opened; measuring for {benchSecs} s after a 3 s warm-up");
+    Prof.Calibrate();
+    Prof.Enabled = true;
+    _ = Task.Run(async () =>
+    {
+        // Skip the first seconds (JIT, font cache, first storage read) and measure the rest.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        var proc = Process.GetCurrentProcess();
+        proc.Refresh();
+        var cpu0 = proc.TotalProcessorTime;
+        var sw = Stopwatch.StartNew();
+        Prof.Reset();
+        await Task.Delay(TimeSpan.FromSeconds(benchSecs));
+        proc.Refresh();
+        var cpu = proc.TotalProcessorTime - cpu0;
+        Console.WriteLine($"\nbench: scale {scale}, fps {fps}, poll {pollMs} ms, {sw.Elapsed.TotalSeconds:0.0} s measured");
+        Prof.Report(sw.Elapsed);
+        Console.WriteLine($"whole process: {cpu.TotalMilliseconds / sw.Elapsed.TotalMilliseconds * 100:0.0}% of one core " +
+                          $"({cpu.TotalSeconds:0.00} s CPU)");
+        cts.Cancel();
+    });
+}
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 var sensorLoop = Task.Run(async () =>
@@ -59,7 +95,7 @@ var sensorLoop = Task.Run(async () =>
     while (!cts.IsCancellationRequested)
     {
         timer.Restart();
-        state.Push(sensors.Read());
+        using (Prof.Measure("sensor.Read (total)")) state.Push(sensors.Read());
         totalMs += timer.Elapsed.TotalMilliseconds;
         if (++reads == 40)
         {
@@ -72,7 +108,8 @@ var sensorLoop = Task.Run(async () =>
     }
 });
 
-Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
+if (benchSecs == 0)
+    Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
 
 // The GPU panel and the AIO pair run independent render/send loops so their work overlaps.
 var loops = new[]
@@ -83,6 +120,7 @@ var loops = new[]
 await Task.WhenAll(loops);
 await sensorLoop;
 foreach (var s in screens.Values) s.Dispose();
+return 0;
 
 Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => Task.Run(async () =>
 {
@@ -94,7 +132,8 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
     while (!cts.IsCancellationRequested)
     {
         var start = clock.Elapsed;
-        var frames = render();
+        List<(string Name, byte[] Jpeg)> frames;
+        using (Prof.Measure($"frame.{label} (total)")) frames = render();
         var rendered = clock.Elapsed;
         Parallel.ForEach(frames, f =>
         {
@@ -118,23 +157,34 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
 List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
 {
     using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH));
-    surface.Canvas.Scale(scale);
-    Panels.Gpu(surface.Canvas, st);
-    using var img = surface.Snapshot();
-    return [("gpu", Encode(img))];
+    SKImage img;
+    using (Prof.Measure("draw.gpu"))
+    {
+        surface.Canvas.Scale(scale);
+        Panels.Gpu(surface.Canvas, st);
+        img = surface.Snapshot();
+    }
+    using (img)
+    using (Prof.Measure("encode.gpu"))
+        return [("gpu", Encode(img))];
 }
 
 // Renders the AIO as one tall canvas and encodes the two halves in parallel.
 List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 {
     using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH * 2));
-    surface.Canvas.Scale(scale);
-    Panels.Aio(surface.Canvas, st);
-    using var img = surface.Snapshot();
+    SKImage img;
+    using (Prof.Measure("draw.aio"))
+    {
+        surface.Canvas.Scale(scale);
+        Panels.Aio(surface.Canvas, st);
+        img = surface.Snapshot();
+    }
+    using var snapshot = img;
     byte[]? top = null, bottom = null;
     Parallel.Invoke(
-        () => { using var half = img.Subset(new SKRectI(0, 0, frameW, frameH)); top = Encode(half); },
-        () => { using var half = img.Subset(new SKRectI(0, frameH, frameW, frameH * 2)); bottom = Encode(half); });
+        () => { using var m = Prof.Measure("encode.aio (per half)"); using var half = img.Subset(new SKRectI(0, 0, frameW, frameH)); top = Encode(half); },
+        () => { using var m = Prof.Measure("encode.aio (per half)"); using var half = img.Subset(new SKRectI(0, frameH, frameW, frameH * 2)); bottom = Encode(half); });
     return [("aio-top", top!), ("aio-bottom", bottom!)];
 }
 

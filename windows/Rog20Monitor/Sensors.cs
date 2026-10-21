@@ -66,7 +66,7 @@ public sealed class Sensors : IDisposable
         foreach (var hw in _pc.Hardware)
         {
             if (hw.HardwareType == HardwareType.Storage && !readStorage) continue;
-            Update(hw);
+            using (Prof.Measure($"sensor.{hw.HardwareType}")) Update(hw);
             switch (hw.HardwareType)
             {
                 case HardwareType.GpuNvidia:

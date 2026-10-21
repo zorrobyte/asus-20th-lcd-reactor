@@ -38,8 +38,11 @@ public sealed class AsusScreen : IDisposable
         _serial = serial;
     }
 
+    /// <summary>ROG20_NO_HID=1 makes the app unable to see or open any screen (for benchmarks and tests).</summary>
+    public static bool HidDisabled => Environment.GetEnvironmentVariable("ROG20_NO_HID") == "1";
+
     public static IEnumerable<HidDevice> Enumerate() =>
-        DeviceList.Local.GetHidDevices(VendorId)
+        HidDisabled ? [] : DeviceList.Local.GetHidDevices(VendorId)
             .Where(d => d.ProductID is PidAio or PidAstral);
 
     /// <summary>Sends one JPEG frame. Returns false if the screen is unavailable; reopens on the next call.</summary>
@@ -78,6 +81,7 @@ public sealed class AsusScreen : IDisposable
 
     private bool TryOpen()
     {
+        if (HidDisabled) return false;
         var dev = Enumerate().FirstOrDefault(d => SafeSerial(d) == _serial);
         if (dev == null || !dev.TryOpen(out var stream)) return false;
         stream.WriteTimeout = 2000;
