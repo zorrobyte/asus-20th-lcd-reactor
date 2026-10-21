@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same package, activity name and signing key as the old .NET Rog20Screen, so it takes over the screens'
+     existing registration (android/README.md). versionCode stays above the old app's 2. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.zorrobyte.rog20screen" android:versionCode="3" android:versionName="0.3-native">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+  <application android:label="Rog20 Screen" android:allowBackup="false" android:hardwareAccelerated="true">
+    <activity android:name="com.zorrobyte.rog20screen.MainActivity" android:exported="true"
+        android:launchMode="singleTask" android:screenOrientation="landscape"
+        android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize"
+        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
