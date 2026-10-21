@@ -48,6 +48,11 @@ public sealed class Sensors : IDisposable
     private DateTime _lastStorage = DateTime.MinValue;
     private List<DriveTemp> _drives = [];
 
+    // DIMM temperatures come over SMBus (one PawnIO transaction per module) and move slowly.
+    private static readonly TimeSpan DimmInterval = TimeSpan.FromSeconds(2);
+    private DateTime _lastDimms = DateTime.MinValue;
+    private float _dimmMax = float.NaN;
+
     public Sensors() => _pc.Open();
 
     public Snapshot Read()
@@ -63,10 +68,18 @@ public sealed class Sensors : IDisposable
         var dimms = new List<float>();
         var cores = new SortedDictionary<int, float>();
 
+        bool readDimms = DateTime.UtcNow - _lastDimms >= DimmInterval;
+        if (readDimms) _lastDimms = DateTime.UtcNow;
+
         foreach (var hw in _pc.Hardware)
         {
             if (hw.HardwareType == HardwareType.Storage && !readStorage) continue;
-            Update(hw);
+            // Not shown anywhere: the Radeon iGPU (~6 ms CPU per update) and virtual memory.
+            if (hw.HardwareType is HardwareType.GpuAmd or HardwareType.GpuIntel) continue;
+            if (hw.HardwareType == HardwareType.Memory && hw.Name == "Virtual Memory") continue;
+            bool isDimm = hw.HardwareType == HardwareType.Memory && hw.Name != "Total Memory";
+            if (isDimm && !readDimms) continue;
+            using (Prof.Measure(isDimm ? "sensor.Memory (DIMM)" : $"sensor.{hw.HardwareType}")) Update(hw);
             switch (hw.HardwareType)
             {
                 case HardwareType.GpuNvidia:
@@ -135,7 +148,8 @@ public sealed class Sensors : IDisposable
 
         s.Drives = _drives;
         s.CoreLoads = cores.Values.ToArray();
-        s.DimmMax = dimms.Count > 0 ? dimms.Max() : float.NaN;
+        if (readDimms) _dimmMax = dimms.Count > 0 ? dimms.Max() : float.NaN;
+        s.DimmMax = _dimmMax;
         s.NetDown = down;
         s.NetUp = up;
         return s;

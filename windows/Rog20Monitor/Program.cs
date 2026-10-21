@@ -9,50 +9,72 @@ using SkiaSharp;
 //   Rog20Monitor --poll MS       sensor poll interval in milliseconds (default 250)
 //   Rog20Monitor --scale S       frame size relative to the 2240x1080 panel (default 1.0). The screens
 //                                decode each JPEG on-device, so smaller frames display at higher rates.
+//   Rog20Monitor --bench SECS    run sensors and both render loops for SECS seconds without opening
+//                                any screen, then print per-component CPU time
+//   Rog20Monitor --jpeg E        turbo (libjpeg-turbo, default; falls back to skia if missing) or skia
+//   Rog20Monitor --render R      gpu (default: Skia Direct3D 12 on the AMD Radeon iGPU only;
+//                                falls back to cpu if that adapter or context is unavailable) or cpu
 
 //   Rog20Monitor --idle MODE     what to show when no game is running: monitor (default), theme
 //                                (animated reactor/warp scenes) or cycle (alternate every 30 s)
 
 //   Rog20Monitor --brightness-day N / --brightness-night N   screen brightness 0-100 (default 100 / 30)
-//   Rog20Monitor --location LAT,LON   compute sunrise/sunset for the daylight fade (default 07:00 / 19:00)
+//                                fading around sunrise/sunset in Kokomo, IN (static table, Daylight.cs)
 
 string? previewDir = null;
-int fps = 10, pollMs = 250, brightDay = 100, brightNight = 30;
+string renderMode = "gpu", jpegMode = "turbo";
+int fps = 10, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30;
+bool framesDebug = false;
 float scale = 1f;
 string idle = "monitor";
-(double, double)? location = null;
-var inv = System.Globalization.CultureInfo.InvariantCulture;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--idle" && i + 1 < args.Length) idle = args[++i].ToLowerInvariant();
     else if (args[i] == "--brightness-day" && i + 1 < args.Length) brightDay = Math.Clamp(int.Parse(args[++i]), 0, 100);
     else if (args[i] == "--brightness-night" && i + 1 < args.Length) brightNight = Math.Clamp(int.Parse(args[++i]), 0, 100);
-    else if (args[i] == "--location" && i + 1 < args.Length)
-    {
-        var ll = args[++i].Split(',');
-        location = (double.Parse(ll[0], inv), double.Parse(ll[1], inv));
-    }
-    if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
+    else if (args[i] == "--frames-debug") framesDebug = true;
+    else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
+    else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
+    else if (args[i] == "--render" && i + 1 < args.Length && args[i + 1] is "gpu" or "cpu") renderMode = args[++i];
+    else if (args[i] == "--jpeg" && i + 1 < args.Length && args[i + 1] is "turbo" or "skia") jpegMode = args[++i];
     else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
     else if (args[i] == "--scale" && i + 1 < args.Length)
         scale = Math.Clamp(float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture), 0.25f, 1f);
+    else
+    {
+        Console.Error.WriteLine($"unknown or incomplete argument: {args[i]}");
+        return 2;
+    }
 }
 int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
+
+IFrameRenderer renderer = new CpuRenderer();
+if (renderMode == "gpu")
+{
+    var gpu = GpuRenderer.TryCreate(out var why);
+    if (gpu != null) renderer = gpu;
+    else Console.WriteLine($"GPU rendering unavailable ({why}); falling back to CPU raster");
+}
+Console.WriteLine($"renderer: {renderer.Description}");
+if (Jpeg.Init(jpegMode == "turbo") is string jpegWhy)
+    Console.WriteLine($"libjpeg-turbo unavailable ({jpegWhy}); falling back to Skia's JPEG encoder");
+Console.WriteLine($"jpeg encoder: {Jpeg.Description}");
+using var rendererScope = renderer;
 
 using var sensors = new Sensors();
 using var frameStats = new FrameStats();
 var state = new DashboardState();
 state.Push(sensors.Read());
 
-if (args.Contains("--frames-debug"))
+if (framesDebug)
 {
     for (int i = 0; i < 4; i++)
     {
         Thread.Sleep(1500);
         Console.WriteLine(frameStats.Describe());
     }
-    return;
+    return 0;
 }
 
 if (previewDir != null)
@@ -65,29 +87,86 @@ if (previewDir != null)
     Directory.CreateDirectory(previewDir);
     foreach (var (name, jpeg) in RenderGpu(state).Concat(RenderAio(state)))
         File.WriteAllBytes(Path.Combine(previewDir, name + ".jpg"), jpeg);
+    if (renderer is GpuRenderer)
+    {
+        // Same state through the CPU rasterizer, to check that the GPU output matches it.
+        using var cpu = new CpuRenderer();
+        foreach (var (key, h, draw) in new (string, int, Action<SKCanvas>)[]
+                 {
+                     ("gpu", frameH, c => { c.Scale(scale); Panels.Gpu(c, state); }),
+                     ("aio", frameH * 2, c => { c.Scale(scale); Panels.Aio(c, state); }),
+                 })
+        {
+            var a = renderer.Render(key, frameW, h, draw).GetPixelSpan<uint>().ToArray();
+            var b = cpu.Render(key, frameW, h, draw).GetPixelSpan<uint>();
+            long diffPx = 0, sum = 0;
+            int max = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] == b[i]) continue;
+                diffPx++;
+                for (int s = 0; s < 24; s += 8)
+                {
+                    int d = Math.Abs((int)((a[i] >> s) & 0xFF) - (int)((b[i] >> s) & 0xFF));
+                    sum += d;
+                    max = Math.Max(max, d);
+                }
+            }
+            Console.WriteLine($"{key}: GPU vs CPU raster: {diffPx * 100.0 / a.Length:0.00}% of pixels differ, " +
+                              $"max channel diff {max}, mean abs diff {sum / (3.0 * a.Length):0.000}");
+        }
+    }
     Console.WriteLine($"wrote previews to {previewDir}");
-    return;
+    return 0;
 }
 
-// Two writers interleaving 0x5C reports corrupt every frame, so only one instance may drive the screens.
-using var screenLock = new Mutex(initiallyOwned: true, @"Global\Rog20Monitor.Screens", out bool ownsScreens);
-if (!ownsScreens)
+// Bench mode never enumerates or opens any HID device.
+Dictionary<string, AsusScreen> screens = [];
+Mutex? screenLock = null;
+if (benchSecs == 0)
 {
-    Console.Error.WriteLine("another Rog20Monitor instance is already driving the screens; exiting");
-    return;
-}
-
-if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
-    Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
-
-var screens = DiscoverScreens();
-if (screens.Count == 0)
-{
-    Console.Error.WriteLine("no ROG Edition 20 screens found");
-    return;
+    // Two writers interleaving 0x5C reports corrupt every frame, so only one instance may drive the screens.
+    screenLock = new Mutex(initiallyOwned: true, @"Global\Rog20Monitor.Screens", out bool ownsScreens);
+    if (!ownsScreens)
+    {
+        Console.Error.WriteLine("another Rog20Monitor instance is already driving the screens; exiting");
+        return 3;
+    }
+    if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
+        Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
+    screens = DiscoverScreens();
+    if (screens.Count == 0)
+    {
+        Console.Error.WriteLine(AsusScreen.HidDisabled ? "HID disabled by ROG20_NO_HID=1" : "no ROG Edition 20 screens found");
+        return 1;
+    }
 }
 
 using var cts = new CancellationTokenSource();
+if (benchSecs > 0)
+{
+    Console.WriteLine($"bench mode: no screens are opened; measuring for {benchSecs} s after a 3 s warm-up");
+    Prof.Calibrate();
+    Prof.Enabled = true;
+    _ = Task.Run(async () =>
+    {
+        // Skip the first seconds (JIT, font cache, first storage read) and measure the rest.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        var proc = Process.GetCurrentProcess();
+        proc.Refresh();
+        var cpu0 = proc.TotalProcessorTime;
+        var sw = Stopwatch.StartNew();
+        Prof.Reset();
+        await Task.Delay(TimeSpan.FromSeconds(benchSecs));
+        proc.Refresh();
+        var cpu = proc.TotalProcessorTime - cpu0;
+        Console.WriteLine($"\nbench: scale {scale}, fps {fps}, poll {pollMs} ms, {sw.Elapsed.TotalSeconds:0.0} s measured");
+        Prof.Report(sw.Elapsed);
+        Console.WriteLine($"whole process: {cpu.TotalMilliseconds / sw.Elapsed.TotalMilliseconds * 100:0.0}% of one core " +
+                          $"({cpu.TotalSeconds:0.00} s CPU)");
+        cts.Cancel();
+    });
+}
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 var sensorLoop = Task.Run(async () =>
@@ -102,7 +181,7 @@ var sensorLoop = Task.Run(async () =>
         if ((game == null) != (state.Game == null))
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (game == null ? "game mode off" : $"game mode: {game.Name}"));
         state.Game = game;
-        state.Push(sensors.Read());
+        using (Prof.Measure("sensor.Read (total)")) state.Push(sensors.Read());
         totalMs += timer.Elapsed.TotalMilliseconds;
         if (++reads == 40)
         {
@@ -116,10 +195,11 @@ var sensorLoop = Task.Run(async () =>
     }
 });
 
-Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
+if (benchSecs == 0)
+    Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
 
 // Brightness follows daylight. Re-sent every minute so a screen that reconnected or rebooted picks it up.
-var daylight = new Daylight(brightDay, brightNight, location);
+var daylight = new Daylight(brightDay, brightNight);
 var (sunrise, sunset) = daylight.SunTimes(DateTime.Today);
 Console.WriteLine($"brightness: day {brightDay}, night {brightNight}; sunrise {sunrise:HH:mm}, sunset {sunset:HH:mm}");
 var brightnessLoop = Task.Run(async () =>
@@ -144,6 +224,7 @@ var loops = new[]
 await Task.WhenAll(loops);
 await sensorLoop;
 foreach (var s in screens.Values) s.Dispose();
+return 0;
 
 Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => Task.Run(async () =>
 {
@@ -155,7 +236,8 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
     while (!cts.IsCancellationRequested)
     {
         var start = clock.Elapsed;
-        var frames = render();
+        List<(string Name, byte[] Jpeg)> frames;
+        using (Prof.Measure($"frame.{label} (total)")) frames = render();
         var rendered = clock.Elapsed;
         Parallel.ForEach(frames, f =>
         {
@@ -194,39 +276,41 @@ bool ShowTheme() => idle switch
 // Layouts are authored at 2240x1080 and drawn scaled onto a frameW x frameH surface.
 List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
 {
-    using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH));
-    surface.Canvas.Scale(scale);
-    ApplyPixelShift(surface.Canvas);
-    if (st.Game is { } game) Panels.GameGpu(surface.Canvas, st, game);
-    else if (ShowTheme()) Panels.WarpGpu(surface.Canvas, st);
-    else Panels.Gpu(surface.Canvas, st);
-    using var img = surface.Snapshot();
-    return [("gpu", Encode(img))];
+    SKPixmap pixels;
+    using (Prof.Measure("draw.gpu"))
+        pixels = renderer.Render("gpu", frameW, frameH, c =>
+        {
+            c.Scale(scale);
+            ApplyPixelShift(c);
+            if (st.Game is { } game) Panels.GameGpu(c, st, game);
+            else if (ShowTheme()) Panels.WarpGpu(c, st);
+            else Panels.Gpu(c, st);
+        });
+    using (Prof.Measure("encode.gpu"))
+        return [("gpu", Encode(pixels))];
 }
 
 // Renders the AIO as one tall canvas and encodes the two halves in parallel.
 List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 {
-    using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH * 2));
-    surface.Canvas.Scale(scale);
-    ApplyPixelShift(surface.Canvas);
-    if (st.Game is { } game) Panels.GameAio(surface.Canvas, st, game);
-    else if (ShowTheme()) Panels.ReactorAio(surface.Canvas, st);
-    else Panels.Aio(surface.Canvas, st);
-    using var img = surface.Snapshot();
+    SKPixmap pixels;
+    using (Prof.Measure("draw.aio"))
+        pixels = renderer.Render("aio", frameW, frameH * 2, c =>
+        {
+            c.Scale(scale);
+            ApplyPixelShift(c);
+            if (st.Game is { } game) Panels.GameAio(c, st, game);
+            else if (ShowTheme()) Panels.ReactorAio(c, st);
+            else Panels.Aio(c, st);
+        });
     byte[]? top = null, bottom = null;
     Parallel.Invoke(
-        () => { using var half = img.Subset(new SKRectI(0, 0, frameW, frameH)); top = Encode(half); },
-        () => { using var half = img.Subset(new SKRectI(0, frameH, frameW, frameH * 2)); bottom = Encode(half); });
+        () => { using var m = Prof.Measure("encode.aio (per half)"); top = Encode(pixels.ExtractSubset(new SKRectI(0, 0, frameW, frameH))!); },
+        () => { using var m = Prof.Measure("encode.aio (per half)"); bottom = Encode(pixels.ExtractSubset(new SKRectI(0, frameH, frameW, frameH * 2))!); });
     return [("aio-top", top!), ("aio-bottom", bottom!)];
 }
 
-static byte[] Encode(SKImage img)
-{
-    using var data = img.Encode(SKEncodedImageFormat.Jpeg, 88);
-    return data.ToArray();
-}
-
+static byte[] Encode(SKPixmap pixels) => Jpeg.Encode(pixels);
 // GPU panel = 0B05:1E5A; AIO screens = 0B05:1E2C, told apart by product string
 // ("HID Interface USB2" is the top screen, "USB1" the bottom one).
 static Dictionary<string, AsusScreen> DiscoverScreens()
