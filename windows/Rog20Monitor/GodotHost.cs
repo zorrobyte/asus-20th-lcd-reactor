@@ -182,6 +182,10 @@ public sealed class GodotHost : IDisposable
         Num("gpuTemp", s.GpuTemp); Num("gpuLoad", s.GpuLoad); Num("gpuPower", s.GpuPower); Num("gpuClock", s.GpuCoreClock);
         Num("gpuMemTemp", s.GpuMemJunction); Num("vramUsedGb", s.VramUsedMb / 1024f); Num("vramTotalGb", s.VramTotalMb / 1024f);
         Num("pumpRpm", s.PumpRpm); Arr("fanRpm", s.RadiatorFans); Arr("gpuFanRpm", s.GpuFans); Arr("coreLoads", s.CoreLoads);
+        Num("gpuVoltage", s.GpuVoltage); Num("gpuPowerLimitPct", s.GpuPowerLimitPct); Num("gpuMemCtrlLoad", s.GpuMemCtrlLoad);
+        Num("gpuBusLoad", s.GpuBusLoad); Num("gpuVideoLoad", s.GpuVideoLoad); Num("pcieRx", s.PcieRx); Num("pcieTx", s.PcieTx);
+        Arr("gpuFanDuty", s.GpuFanDuty); Arr("corePowers", s.CorePowers); Arr("coreVids", s.CoreVids);
+        Num("pumpDuty", s.PumpDuty); Arr("fanDuty", s.RadiatorFanDuty); Arr("dimmTemps", s.DimmTemps);
         Num("ramUsedGb", s.RamUsedGb); Num("ramTotalGb", s.RamTotalGb);
         Num("netDown", s.NetDown); Num("netUp", s.NetUp);
         Num("fps", st.Game?.Fps ?? float.NaN);

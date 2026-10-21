@@ -47,6 +47,7 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--send" && i + 3 < args.Length) i += 3;
     else if (args[i] == "--preview-scene" && i + 2 < args.Length) i += 2;
     else if (args[i] == "--preview-anim" && i + 1 < args.Length) i += 1;
+    else if (args[i] == "--list-sensors") { }
     else if (args[i] == "--native") native = true;
     else if (args[i] == "--apk" && i + 1 < args.Length) apkPath = args[++i];
     else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
@@ -90,6 +91,11 @@ using var rendererScope = renderer;
 
 using var sensors = new Sensors();
 using var frameStats = new FrameStats();
+if (args.Contains("--list-sensors"))
+{
+    foreach (var line in sensors.ListAll()) Console.WriteLine(line);
+    return 0;
+}
 var state = new DashboardState();
 // Godot scenes: their renderers run on the iGPU only while such a scene is on screen (GodotHost.cs).
 using var godot = new GodotHost(() => GodotHost.ReadingsJson(state));

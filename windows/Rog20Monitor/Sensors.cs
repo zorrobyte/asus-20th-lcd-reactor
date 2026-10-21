@@ -33,6 +33,7 @@ public sealed class Sensors : IDisposable
     private static readonly TimeSpan DimmInterval = TimeSpan.FromSeconds(2);
     private DateTime _lastDimms = DateTime.MinValue;
     private float _dimmMax = float.NaN;
+    private float[] _dimmTemps = [];
 
     // ROG20_DEMO: synthetic readings; LibreHardwareMonitor and its driver are never opened.
     private readonly Stopwatch? _demo = EngineHost.DemoMode != null ? Stopwatch.StartNew() : null;
@@ -40,6 +41,17 @@ public sealed class Sensors : IDisposable
     public Sensors()
     {
         if (_demo == null) _pc.Open();
+    }
+
+    /// <summary>Every sensor LibreHardwareMonitor sees, one line each (--list-sensors), for finding names to map.</summary>
+    public IEnumerable<string> ListAll()
+    {
+        foreach (var hw in _pc.Hardware.SelectMany(h => new[] { h }.Concat(h.SubHardware)))
+        {
+            hw.Update();
+            foreach (var x in hw.Sensors.OrderBy(x => x.SensorType).ThenBy(x => x.Name))
+                yield return $"{hw.HardwareType,-12} {hw.Name,-40} {x.SensorType,-12} {x.Name,-36} {x.Value}";
+        }
     }
 
     public Snapshot Read()
@@ -53,7 +65,7 @@ public sealed class Sensors : IDisposable
             _drives = [];
         }
         float down = 0, up = 0;
-        var dimms = new List<float>();
+        var dimms = new SortedDictionary<int, float>();
         var cores = new SortedDictionary<int, float>();
 
         bool readDimms = DateTime.UtcNow - _lastDimms >= DimmInterval;
@@ -81,6 +93,20 @@ public sealed class Sensors : IDisposable
                     s.VramTotalMb = Get(hw, SensorType.SmallData, "GPU Memory Total");
                     s.GpuFans = hw.Sensors.Where(x => x.SensorType == SensorType.Fan && x.Value.HasValue)
                         .OrderBy(x => x.Name).Select(x => x.Value!.Value).ToArray();
+                    s.GpuFanDuty = hw.Sensors.Where(x => x.SensorType == SensorType.Control && x.Name.StartsWith("GPU Fan") && x.Value.HasValue)
+                        .OrderBy(x => x.Name).Select(x => x.Value!.Value).ToArray();
+                    s.GpuVoltage = Get(hw, SensorType.Voltage, "GPU Core Voltage");
+                    s.GpuPowerLimitPct = Get(hw, SensorType.Load, "GPU Power");
+                    s.GpuMemCtrlLoad = Get(hw, SensorType.Load, "GPU Memory Controller");
+                    s.GpuBusLoad = Get(hw, SensorType.Load, "GPU Bus");
+                    s.GpuVideoLoad = Get(hw, SensorType.Load, "GPU Video Engine");
+                    s.Gpu3dLoad = Get(hw, SensorType.Load, "D3D 3D");
+                    // Several engines share these names (one sensor per engine instance): take the busiest.
+                    s.GpuEncodeLoad = Max(hw, SensorType.Load, "D3D Video Encode");
+                    s.GpuDecodeLoad = Max(hw, SensorType.Load, "D3D Video Decode");
+                    s.GpuCopyLoad = Max(hw, SensorType.Load, "D3D Copy");
+                    s.PcieRx = Get(hw, SensorType.Throughput, "GPU PCIe Rx");
+                    s.PcieTx = Get(hw, SensorType.Throughput, "GPU PCIe Tx");
                     break;
 
                 case HardwareType.Cpu:
@@ -90,13 +116,28 @@ public sealed class Sensors : IDisposable
                     s.CpuPower = Get(hw, SensorType.Power, "Package");
                     s.CpuLoad = Get(hw, SensorType.Load, "CPU Total");
                     s.CpuClock = Get(hw, SensorType.Clock, "Cores (Average)");
+                    var corePower = new SortedDictionary<int, float>();
+                    var coreVid = new SortedDictionary<int, float>();
                     foreach (var x in hw.Sensors)
                     {
+                        // Per physical core: "Core #n (SMU)" power and "Core #n VID" voltage.
+                        if (x.Value.HasValue && x.Name.StartsWith("Core #"))
+                        {
+                            string rest = x.Name["Core #".Length..];
+                            int space = rest.IndexOf(' ');
+                            if (space > 0 && int.TryParse(rest[..space], out int c))
+                            {
+                                if (x.SensorType == SensorType.Power && rest.EndsWith("(SMU)")) corePower[c] = x.Value.Value;
+                                else if (x.SensorType == SensorType.Voltage && rest.EndsWith("VID")) coreVid[c] = x.Value.Value;
+                            }
+                        }
                         // "CPU Core #n" is the per-core load; thread-level sensors carry a suffix.
                         if (x.SensorType == SensorType.Load && x.Value.HasValue && x.Name.StartsWith("CPU Core #")
                             && int.TryParse(x.Name["CPU Core #".Length..], out int n))
                             cores[n] = x.Value.Value;
                     }
+                    s.CorePowers = corePower.Values.ToArray();
+                    s.CoreVids = coreVid.Values.ToArray();
                     break;
 
                 case HardwareType.Motherboard:
@@ -106,6 +147,8 @@ public sealed class Sensors : IDisposable
                         if (float.IsNaN(pump)) continue; // not the Super I/O chip
                         s.PumpRpm = pump;
                         s.RadiatorFans = RadiatorFanNames.Select(n => Get(sub, SensorType.Fan, n)).ToArray();
+                        s.PumpDuty = Get(sub, SensorType.Control, PumpFan);
+                        s.RadiatorFanDuty = RadiatorFanNames.Select(n => Get(sub, SensorType.Control, n)).ToArray();
                     }
                     break;
 
@@ -117,8 +160,9 @@ public sealed class Sensors : IDisposable
 
                 case HardwareType.Memory:
                     foreach (var x in hw.Sensors)
-                        if (x.SensorType == SensorType.Temperature && x.Name.StartsWith("DIMM #") && x.Value.HasValue)
-                            dimms.Add(x.Value.Value);
+                        if (x.SensorType == SensorType.Temperature && x.Name.StartsWith("DIMM #") && x.Value.HasValue
+                            && int.TryParse(x.Name["DIMM #".Length..], out int slot))
+                            dimms[slot] = x.Value.Value;
                     break;
 
                 case HardwareType.Storage:
@@ -136,8 +180,13 @@ public sealed class Sensors : IDisposable
 
         s.Drives = _drives;
         s.CoreLoads = cores.Values.ToArray();
-        if (readDimms) _dimmMax = dimms.Count > 0 ? dimms.Max() : float.NaN;
+        if (readDimms)
+        {
+            _dimmTemps = dimms.Values.ToArray();
+            _dimmMax = dimms.Count > 0 ? dimms.Values.Max() : float.NaN;
+        }
         s.DimmMax = _dimmMax;
+        s.DimmTemps = _dimmTemps;
         s.NetDown = down;
         s.NetUp = up;
         return s;
@@ -151,6 +200,10 @@ public sealed class Sensors : IDisposable
 
     private static float Get(IHardware hw, SensorType type, string name) =>
         hw.Sensors.FirstOrDefault(x => x.SensorType == type && x.Name == name)?.Value ?? float.NaN;
+
+    private static float Max(IHardware hw, SensorType type, string name) =>
+        hw.Sensors.Where(x => x.SensorType == type && x.Name == name && x.Value.HasValue)
+            .Select(x => x.Value!.Value).DefaultIfEmpty(float.NaN).Max();
 
     private static float Nz(float v) => float.IsNaN(v) ? 0 : v;
 
