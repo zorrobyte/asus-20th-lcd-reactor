@@ -6,13 +6,15 @@ No ASUS InfoHub, no Armoury Crate. A small Windows app reads your sensors, draws
 GPU you're not using, and streams them to all three screens over USB.
 
 <p align="center">
-  <img src="docs/rog-edition-20/theme-aio.jpg" width="440" alt="Reactor theme spanning both Ryujin AIO screens">
-  <img src="docs/rog-edition-20/theme-gpu.jpg" width="440" alt="Warp theme on the Astral RTX 5090 panel">
+  <img src="docs/rog-edition-20/monitor-gpu.jpg" width="880" alt="System monitor on the Astral RTX 5090 panel">
 </p>
-<p align="center"><sub>Left: the two AIO screens drawn as one canvas (the reactor core sits on the seam). Right: the 5090 panel.</sub></p>
+<p align="center">
+  <img src="docs/rog-edition-20/monitor-aio.jpg" width="880" alt="System monitor on the two Ryujin 360 AIO screens">
+</p>
+<p align="center"><sub>The system monitor with live readings. Top: the Astral RTX 5090 panel. Bottom: the Ryujin AIO's two screens, top above bottom.</sub></p>
 
-- **Three scenes.** A practical system monitor, an animated *Reactor / Warp* theme, and a **game mode**
-  that switches in automatically when a game is in the foreground.
+- **Three scenes.** A practical system monitor (above), an animated instrument-dial / warp theme, and a
+  **game mode** that switches in automatically when a game is in the foreground.
 - **Driven by your hardware.** CPU, GPU, fans, pump, memory, drives and network through
   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (via the
   [PawnIO](https://github.com/namazso/PawnIO) driver), plus frame timing from Intel's
@@ -43,9 +45,10 @@ first, the way it sits on the pump.
   radiator fans, memory with DIMM temperatures, NVMe temperatures, network and the time.
 - **Game** shows FPS, 1% low, frame-time graph, GPU busy, CPU- vs GPU-bound, busiest thread, FPS
   history, latency and frame pacing.
-- **Theme** is a reactor core across both AIO screens whose 32 segments light up with per-thread load,
-  pulsing faster under load and turning red as it heats; the 5090 gets gold warp streaks whose speed
-  follows GPU load.
+- **Theme** is a gold instrument dial centred on the seam between the two AIO screens: a rotating tick
+  bezel, one fine radial bar per CPU thread that grows with its load, and a temperature arc that turns red
+  when the CPU runs hot. The gap between the screens becomes the dial's divider, with CPU temperature above
+  it and package power below it. The 5090 gets gold warp streaks whose speed follows GPU load.
 
 ## Hardware
 
@@ -244,6 +247,10 @@ reply    = "1 200|400\r\nAckNumber=N+1\r\n...\r\n\r\n<json>"
 | Game mode never triggers; PresentMon reports thousands of lost ETW events | An orphaned trace session is holding the providers. `logman query -ets` lists them; `logman stop PresentMon -ets` removed the one InfoHub left behind. The app cleans up its own session and restarts PresentMon if it dies. |
 | A screen shows `offline` in `adb devices` or stops responding | Unplug the AIO's USB cable for 10 s and plug it back in. |
 | Fan or pump RPM shows `--` | LibreHardwareMonitor doesn't name this board's Nuvoton NCT6701D yet. The pump is mapped to `Fan #6` and the radiator fans to `Fan #2`/`#3` in [`Sensors.cs`](windows/Rog20Monitor/Sensors.cs); adjust for your board. |
+
+## License
+
+[MIT](LICENSE).
 
 ## Disclaimer
 
