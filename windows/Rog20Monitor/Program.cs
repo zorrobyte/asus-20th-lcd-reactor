@@ -44,6 +44,7 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--frames-debug") framesDebug = true;
     else if (args[i] == "--off-after" && i + 1 < args.Length) offAfterMin = Math.Max(0, int.Parse(args[++i]));
     else if (args[i] == "--send" && i + 3 < args.Length) i += 3;
+    else if (args[i] == "--preview-scene" && i + 2 < args.Length) i += 2;
     else if (args[i] == "--native") native = true;
     else if (args[i] == "--apk" && i + 1 < args.Length) apkPath = args[++i];
     else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
@@ -97,6 +98,33 @@ if (framesDebug)
         Thread.Sleep(1500);
         Console.WriteLine(frameStats.Describe());
     }
+    return 0;
+}
+
+// --preview-scene ID DIR: render one scene at full resolution (PNG, CPU raster) for scene development: the GPU
+// panel and the AIO pair, at 0, 1 and 2.5 s so animations show. Opens no screens; with ROG20_DEMO=1 (or game)
+// it needs no hardware or admin at all.
+int previewScene = Array.IndexOf(args, "--preview-scene");
+if (previewScene >= 0 && previewScene + 2 < args.Length)
+{
+    string id = args[previewScene + 1], dir = args[previewScene + 2];
+    Directory.CreateDirectory(dir);
+    state.Game = frameStats.Current();
+    var start = DateTime.UtcNow;
+    foreach (double at in new[] { 0, 1, 2.5 })
+    {
+        while ((DateTime.UtcNow - start).TotalSeconds < at) { state.Push(sensors.Read()); Thread.Sleep(100); }
+        state.Push(sensors.Read());
+        foreach (var (target, aio, h) in new[] { ("gpu", false, Panels.H), ("aio", true, Panels.H * 2) })
+        {
+            using var surface = SKSurface.Create(new SKImageInfo(Panels.W, h));
+            Scenes.Draw(surface.Canvas, state, aio, id, 0, 0);
+            using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(Path.Combine(dir, $"{id}-{target}-{at:0.0}s.png"), png.ToArray());
+        }
+    }
+    var resolved = SceneRegistry.Resolve(id, SceneTargets.Aio, state.Game != null);
+    Console.WriteLine($"wrote {id} previews to {dir} (aio resolves to '{resolved.Id}'; an unknown or unsupported id falls back to monitor)");
     return 0;
 }
 
