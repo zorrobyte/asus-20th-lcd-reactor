@@ -28,3 +28,13 @@ tears
 *_preview.png
 __pycache__/
 *.pyc
+# .NET build output and IDE state (C# projects under shared/, windows/, android/)
+shared/**/bin/
+shared/**/obj/
+windows/**/bin/
+windows/**/obj/
+android/**/bin/
+android/**/obj/
+# Godot
+godot/**/.godot/
+godot/**/out/
