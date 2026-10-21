@@ -72,7 +72,6 @@ func _ready() -> void:
 
 	if int(opt.port) > 0:
 		peer = StreamPeerTCP.new()
-		peer.set_no_delay(true)
 		peer.connect_to_host("127.0.0.1", int(opt.port))
 	if opt.png != "":
 		DirAccess.make_dir_recursive_absolute(opt.png)
@@ -113,6 +112,8 @@ func _poll_link() -> void:
 	peer.poll()
 	var st := peer.get_status()
 	if st == StreamPeerTCP.STATUS_CONNECTED:
+		if not was_connected:
+			peer.set_no_delay(true)
 		was_connected = true
 		var n := peer.get_available_bytes()
 		if n > 0:

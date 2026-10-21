@@ -199,9 +199,13 @@ public sealed class GodotHost : IDisposable
             .OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
-    /// <summary>The repository's godot/ folder, found by walking up from the engine's folder.</summary>
+    /// <summary>
+    /// The repository's godot/ folder: ROG20_GODOT_PROJECTS if set (for builds outside the repository), else found
+    /// by walking up from the engine's folder.
+    /// </summary>
     private static string? FindProjects()
     {
+        if (Environment.GetEnvironmentVariable("ROG20_GODOT_PROJECTS") is { Length: > 0 } env && Directory.Exists(env)) return env;
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
             string candidate = Path.Combine(dir.FullName, "godot");

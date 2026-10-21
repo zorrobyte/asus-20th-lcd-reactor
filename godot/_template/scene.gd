@@ -6,7 +6,8 @@ extends Node3D
 ## physical gap at the middle row: keep text off it). Pick the layout from size.y > size.x * 0.75.
 ## Design for small, dense screens seen from a metre away: big readable numbers, the black-and-gold Edition 20
 ## palette (gold #E5B544, text #F4F2EE, cool #3FC1FF, hot #FF3B30, background near-black), dark backgrounds
-## (OLED), motion everywhere so nothing burns in.
+## (OLED), motion everywhere so nothing burns in. Use the bundled fonts (the PC renderer's typeface):
+## load("res://fonts/BarlowSemiCondensed-Bold.ttf") / -SemiBold.ttf as a FontFile.
 
 var size: Vector2i
 var ring: MeshInstance3D
