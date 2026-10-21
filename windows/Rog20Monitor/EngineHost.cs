@@ -239,7 +239,9 @@ public sealed class EngineHost : IDisposable
         {
             lines[target] = Wire.Encode(new ScreenUpdate
             {
-                T = t, Scene = SceneFor(target, game), Now = now, Game = game,
+                // Unspecified kind: sent as wall-clock time without an offset, so the screen (which runs in UTC)
+                // shows it as-is instead of converting it.
+                T = t, LocalTime = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified), Scene = SceneFor(target, game), Now = now, Game = game,
                 ShiftX = dx, ShiftY = dy, Spin = spin, SpinRate = spinRate,
             });
             _control.Broadcast(new ControlMessage { Type = "update", Target = target, Line = lines[target] });

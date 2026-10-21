@@ -93,7 +93,7 @@ public static partial class Panels
 
         var clock = new SKRect(1532, 592, 2192, 1040);
         Card(c, clock);
-        Label(c, DateTime.Now.ToString("HH:mm"), 1862, 850, 220, Text, SKTextAlign.Center, bold: true);
+        Label(c, SceneClock.Now.ToString("HH:mm"), 1862, 850, 220, Text, SKTextAlign.Center, bold: true);
         Label(c, Elapsed(g.Since) + " PLAYED", 1862, 960, 56, Gold, SKTextAlign.Center);
         c.Restore();
     }
@@ -125,7 +125,7 @@ public static partial class Panels
 
     private static string Elapsed(DateTime since)
     {
-        var t = DateTime.Now - since;
+        var t = SceneClock.Now - since;
         return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
     }
 }

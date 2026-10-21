@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net.Sockets;
 using System.Text;
 
@@ -82,15 +83,39 @@ public sealed class NativeLink : IDisposable
         }
     }
 
+    /// <summary>
+    /// The screen firmware blocks app installs, so the app is registered once as a system app whose APK and
+    /// native libraries are symlinked from /product/app/PhotoTable into /data/rog20 (see android/README.md).
+    /// Updating is then a push into /data/rog20 plus an app restart; all managed code lives in
+    /// lib/arm64/libassembly-store.so. Screens without that one-time setup are skipped.
+    /// </summary>
     private void InstallIfNeeded()
     {
         if (!File.Exists(_apk)) throw new FileNotFoundException("screen app APK not built", _apk);
-        string want = File.ReadAllText(Path.ChangeExtension(_apk, ".version")).Trim();
-        string have = Adb($"shell dumpsys package {Package}").Split('\n')
-            .Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("versionName="))?["versionName=".Length..] ?? "";
+        if (!Adb($"shell pm path {Package}").Contains("package:"))
+        {
+            _nextAttempt = DateTime.UtcNow.AddMinutes(10);
+            throw new InvalidOperationException("screen app not registered on this screen (one-time setup: android/README.md)");
+        }
+
+        string want;
+        using (var f = File.OpenRead(_apk)) want = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f))[..16];
+        string have = Adb("shell cat /data/rog20/version").Trim();
         if (have == want) return;
-        Log($"installing screen app {want} (device has '{have}')");
-        Adb($"install -r \"{_apk}\"", timeoutMs: 120_000);
+        Log($"updating screen app to {want} (screen has '{have}')");
+
+        string libs = Path.Combine(Path.GetTempPath(), $"rog20screen-libs-{want}");
+        Directory.CreateDirectory(libs);
+        using (var zip = ZipFile.OpenRead(_apk))
+            foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("lib/arm64-v8a/") && e.Name.EndsWith(".so")))
+                e.ExtractToFile(Path.Combine(libs, e.Name), overwrite: true);
+
+        Adb($"shell am force-stop {Package}");
+        Adb($"push \"{_apk}\" /data/rog20/Rog20Screen.apk", timeoutMs: 120_000);
+        Adb($"push \"{libs}{Path.DirectorySeparatorChar}.\" /data/rog20/lib/arm64/", timeoutMs: 120_000);
+        Adb("shell \"chmod 644 /data/rog20/Rog20Screen.apk /data/rog20/lib/arm64/*.so; " +
+            "chcon -R u:object_r:system_file:s0 /data/rog20; echo " + want + " > /data/rog20/version\"");
+        Directory.Delete(libs, recursive: true);
     }
 
     private string Adb(string args, int timeoutMs = 15_000)

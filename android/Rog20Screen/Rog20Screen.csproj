@@ -9,8 +9,8 @@
     <RootNamespace>Rog20Screen</RootNamespace>
     <ApplicationId>com.zorrobyte.rog20screen</ApplicationId>
     <ApplicationTitle>Rog20Screen</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2</ApplicationDisplayVersion>
     <!-- RK3562 is arm64-v8a only in practice -->
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
@@ -24,5 +24,9 @@
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="4.153.1" />
     <PackageReference Include="SkiaSharp.Views" Version="4.153.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The same scenes, state and wire format the Windows engine uses. -->
+    <ProjectReference Include="..\..\shared\Rog20.Core\Rog20.Core.csproj" />
   </ItemGroup>
 </Project>

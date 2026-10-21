@@ -20,7 +20,7 @@ public static partial class Panels
         Background(c, W, H);
         Label(c, "GEFORCE RTX 5090", 60, 100, 68, Gold, bold: true);
         Label(c, "ROG ASTRAL  ·  EDITION 20", 640, 100, 46, Dim);
-        Label(c, DateTime.Now.ToString("HH:mm"), W - 60, 100, 68, Text, SKTextAlign.Right, bold: true);
+        Label(c, SceneClock.Now.ToString("HH:mm"), W - 60, 100, 68, Text, SKTextAlign.Right, bold: true);
 
         // Temperature gauge
         var temp = new SKRect(48, 140, 788, 800);
@@ -168,8 +168,8 @@ public static partial class Panels
 
         var clock = new SKRect(1532, 592, 2192, 1040);
         Card(c, clock);
-        Label(c, DateTime.Now.ToString("HH:mm"), 1862, 850, 220, Text, SKTextAlign.Center, bold: true);
-        Label(c, DateTime.Now.ToString("ddd d MMM").ToUpperInvariant(), 1862, 960, 60, Gold, SKTextAlign.Center);
+        Label(c, SceneClock.Now.ToString("HH:mm"), 1862, 850, 220, Text, SKTextAlign.Center, bold: true);
+        Label(c, SceneClock.Now.ToString("ddd d MMM").ToUpperInvariant(), 1862, 960, 60, Gold, SKTextAlign.Center);
     }
 
     // ---------------------------------------------------------------- small building blocks

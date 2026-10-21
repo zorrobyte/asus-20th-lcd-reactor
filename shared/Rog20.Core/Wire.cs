@@ -13,6 +13,9 @@ public sealed class ScreenUpdate
     /// <summary>PC time in seconds; the screen uses the interval between updates to extrapolate phases.</summary>
     public double T;
 
+    /// <summary>PC local time when the update was made; the screens' own clocks are unreliable.</summary>
+    public DateTime LocalTime = DateTime.Now;
+
     /// <summary>A <see cref="SceneRegistry"/> id or alias: monitor, theme, game, black, ...</summary>
     public string Scene = "monitor";
 

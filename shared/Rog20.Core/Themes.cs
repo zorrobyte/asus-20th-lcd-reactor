@@ -171,7 +171,7 @@ public static partial class Panels
         Corner(c, W - 90, 130, "CLOCK", float.IsNaN(s.CpuClock) ? "--" : (s.CpuClock / 1000f).ToString("0.00"), "GHz", SKTextAlign.Right);
         Corner(c, 90, H * 2 - 250, "PUMP", F0(s.PumpRpm), "RPM", SKTextAlign.Left);
         Corner(c, W - 90, H * 2 - 250, "MEMORY", F1(s.RamUsedGb), "GB", SKTextAlign.Right);
-        Label(c, DateTime.Now.ToString("HH:mm"), center.X, H * 2 - 80, 72, Dim, SKTextAlign.Center, bold: true);
+        Label(c, SceneClock.Now.ToString("HH:mm"), center.X, H * 2 - 80, 72, Dim, SKTextAlign.Center, bold: true);
     }
 
     /// <summary>Small gold label with a thin rule under it and the value below.</summary>
@@ -250,6 +250,6 @@ public static partial class Panels
         Label(c, "LOAD", 80, 900, 56, Gold, bold: true);
         Bar(c, new SKRect(260, 862, W - 260, 912), st.Ease("warpL", load), Gold);
         Label(c, F0(s.GpuLoad) + "%", W - 80, 900, 64, Text, SKTextAlign.Right, bold: true);
-        Label(c, DateTime.Now.ToString("HH:mm"), W / 2f, 1010, 64, Dim, SKTextAlign.Center, bold: true);
+        Label(c, SceneClock.Now.ToString("HH:mm"), W / 2f, 1010, 64, Dim, SKTextAlign.Center, bold: true);
     }
 }

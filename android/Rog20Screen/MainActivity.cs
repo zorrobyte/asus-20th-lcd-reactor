@@ -2,14 +2,16 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 using Android.Content;
 using Android.Content.PM;
 using Android.Views;
+using Rog20Monitor;
 using SkiaSharp;
 using SkiaSharp.Views.Android;
 
 namespace Rog20Screen;
 
 /// <summary>
-/// Fullscreen landscape dashboard host.
-/// Intent extras: role = gpu|aio-top|aio-bottom, view = gl|texture|cpu (default gl), blur = true|false (default true).
+/// Fullscreen renderer for one ROG Edition 20 screen. It draws the scene the PC asks for with the same
+/// Rog20.Core code the Windows engine uses, at the panel's full 2240x1080 and display rate.
+/// Intent extras: role = gpu | aio-top | aio-bottom; view = gl (default) | cpu (for comparison).
 /// </summary>
 [Activity(Name = "com.zorrobyte.rog20screen.MainActivity", Label = "@string/app_name", MainLauncher = true, Exported = true,
     ScreenOrientation = ScreenOrientation.Landscape,
@@ -21,24 +23,28 @@ public class MainActivity : Activity
 {
     public const string Tag = "Rog20";
 
-    private readonly Scene _scene = new();
+    /// <summary>Without an update for this long the PC is gone; show a dark idle screen instead of stale numbers.</summary>
+    private const double StaleSeconds = 5;
+
     private readonly DataLink _link = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private string _role = "gpu", _viewKind = "";
     private View? _view;
     private ChoreographerPump? _pump;
 
-    // frame stats
+    // frame stats, logged every 2 s under the "Rog20" tag
     private long _lastFrameTicks, _windowStartTicks;
-    private int _frames;
+    private int _frames, _over20ms;
     private double _maxIntervalMs, _drawMsSum;
-    private int _over20ms;
-    private string _stats = "";
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
-        Android.Util.Log.Info(Tag, $"Typeface: {_scene.TypefaceName}");
+        // The dial's rotation comes from the PC so both AIO halves line up across the seam.
+        Panels.ReactorSpinSource = () => _link.Latest is { } u ? u.Spin + u.SpinRate * (float)_link.SecondsSinceUpdate : 0;
+        // Time displays use the PC's clock; this screen's own clock is unreliable.
+        SceneClock.Source = () => _link.Latest is { } u ? u.LocalTime.AddSeconds(_link.SecondsSinceUpdate) : DateTime.Now;
         _link.Start();
         ApplyIntent(Intent);
     }
@@ -51,12 +57,10 @@ public class MainActivity : Activity
 
     private void ApplyIntent(Intent? intent)
     {
-        _scene.Role = intent?.GetStringExtra("role") ?? "gpu";
-        string kind = (intent?.GetStringExtra("view") ?? "gl").ToLowerInvariant();
-        string? blur = intent?.GetStringExtra("blur");
-        _scene.Blur = blur == null || !(blur == "0" || blur.Equals("false", StringComparison.OrdinalIgnoreCase) || blur == "off");
-        if (_view == null || _scene.ViewKind != kind) BuildView(kind);
-        Android.Util.Log.Info(Tag, $"role={_scene.Role} view={_scene.ViewKind} blur={_scene.Blur}");
+        _role = intent?.GetStringExtra("role") ?? "gpu";
+        string kind = (intent?.GetStringExtra("view") ?? "gl").ToLowerInvariant() == "cpu" ? "cpu" : "gl";
+        if (_view == null || _viewKind != kind) BuildView(kind);
+        Android.Util.Log.Info(Tag, $"role={_role} view={_viewKind}");
         ResetStats();
     }
 
@@ -64,31 +68,21 @@ public class MainActivity : Activity
     {
         _pump?.Stop(); _pump = null;
         if (_view is SKGLSurfaceView oldGl) oldGl.OnPause();
-        if (_view is SKGLTextureView oldTv) oldTv.OnPause();
-
-        switch (kind)
+        if (kind == "cpu")
         {
-            case "cpu":
-                var cv = new SKCanvasView(this);
-                cv.PaintSurface += (_, e) => Render(e.Surface.Canvas, e.Info.Width, e.Info.Height);
-                _pump = new ChoreographerPump(cv);
-                _view = cv;
-                break;
-            case "texture":
-                var tv = new SKGLTextureView(this);
-                tv.PaintSurface += (_, e) => Render(e.Surface.Canvas, e.BackendRenderTarget.Width, e.BackendRenderTarget.Height);
-                tv.RenderMode = Android.Opengl.Rendermode.Continuously;
-                _view = tv;
-                break;
-            default:
-                kind = "gl";
-                var gv = new SKGLSurfaceView(this);
-                gv.PaintSurface += (_, e) => Render(e.Surface.Canvas, e.BackendRenderTarget.Width, e.BackendRenderTarget.Height);
-                gv.RenderMode = Android.Opengl.Rendermode.Continuously;
-                _view = gv;
-                break;
+            var cv = new SKCanvasView(this);
+            cv.PaintSurface += (_, e) => Render(e.Surface.Canvas, e.Info.Width, e.Info.Height);
+            _pump = new ChoreographerPump(cv);
+            _view = cv;
         }
-        _scene.ViewKind = kind;
+        else
+        {
+            var gv = new SKGLSurfaceView(this);
+            gv.PaintSurface += (_, e) => Render(e.Surface.Canvas, e.BackendRenderTarget.Width, e.BackendRenderTarget.Height);
+            gv.RenderMode = Android.Opengl.Rendermode.Continuously;
+            _view = gv;
+        }
+        _viewKind = kind;
         SetContentView(_view);
         _pump?.Start();
         HideSystemUi();
@@ -96,29 +90,47 @@ public class MainActivity : Activity
 
     private void Render(SKCanvas canvas, int w, int h)
     {
-        long now = Stopwatch.GetTimestamp();
-        double t = _clock.Elapsed.TotalSeconds;
-        _scene.Draw(canvas, w, h, t, _link.Latest, _link.Connected, _stats);
-        canvas.Flush();
-        double drawMs = Stopwatch.GetElapsedTime(now).TotalMilliseconds;
+        long start = Stopwatch.GetTimestamp();
+        canvas.Clear(SKColors.Black);
+        canvas.Save();
+        canvas.Scale(w / (float)Panels.W, h / (float)Panels.H);
 
+        if (_link.Latest is { } u && _link.SecondsSinceUpdate < StaleSeconds)
+        {
+            bool aio = _role != "gpu";
+            if (_role == "aio-bottom") canvas.Translate(0, -Panels.H); // lower half of the 2240x2160 AIO canvas
+            Scenes.Draw(canvas, _link.State, aio, u.Scene, u.ShiftX, u.ShiftY);
+        }
+        else
+        {
+            // Dim and drifting, so even a long wait doesn't mark the OLED.
+            var (dx, dy) = Scenes.PixelShift(_clock.Elapsed.TotalSeconds * 4);
+            Gfx.Label(canvas, _link.Connected ? "ROG EDITION 20  ·  NO DATA" : "ROG EDITION 20  ·  WAITING FOR PC",
+                Panels.W / 2f + dx * 20, Panels.H / 2f + dy * 10, 48, Gfx.GoldDim, SKTextAlign.Center, bold: true);
+        }
+        canvas.Restore();
+        canvas.Flush();
+        TrackFrame(start, w, h);
+    }
+
+    private void TrackFrame(long start, int w, int h)
+    {
+        long now = Stopwatch.GetTimestamp();
         if (_lastFrameTicks != 0)
         {
             double interval = (now - _lastFrameTicks) * 1000.0 / Stopwatch.Frequency;
-            if (interval > _maxIntervalMs) _maxIntervalMs = interval;
+            _maxIntervalMs = Math.Max(_maxIntervalMs, interval);
             if (interval > 20) _over20ms++;
         }
         _lastFrameTicks = now;
         _frames++;
-        _drawMsSum += drawMs;
+        _drawMsSum += (now - start) * 1000.0 / Stopwatch.Frequency;
         double winSec = (now - _windowStartTicks) / (double)Stopwatch.Frequency;
-        if (winSec >= 2.0)
-        {
-            double fps = _frames / winSec;
-            _stats = $"fps={fps:0.0}  draw={_drawMsSum / _frames:0.00}ms  maxGap={_maxIntervalMs:0.0}ms  >20ms={_over20ms}";
-            Android.Util.Log.Info(Tag, $"FRAMESTATS view={_scene.ViewKind} blur={_scene.Blur} {w}x{h} {_stats} gc0={GC.CollectionCount(0)}");
-            ResetStats(now);
-        }
+        if (winSec < 2.0) return;
+        Android.Util.Log.Info(Tag, $"FRAMESTATS role={_role} view={_viewKind} scene={_link.Latest?.Scene ?? "-"} {w}x{h} " +
+                                   $"fps={_frames / winSec:0.0} draw={_drawMsSum / _frames:0.00}ms maxGap={_maxIntervalMs:0.0}ms " +
+                                   $">20ms={_over20ms} age={_link.SecondsSinceUpdate:0.00}s");
+        ResetStats(now);
     }
 
     private void ResetStats(long now = 0)
@@ -160,7 +172,6 @@ public class MainActivity : Activity
     {
         base.OnResume();
         if (_view is SKGLSurfaceView gv) gv.OnResume();
-        if (_view is SKGLTextureView tv) tv.OnResume();
         _pump?.Start();
         HideSystemUi();
     }
@@ -168,7 +179,6 @@ public class MainActivity : Activity
     protected override void OnPause()
     {
         if (_view is SKGLSurfaceView gv) gv.OnPause();
-        if (_view is SKGLTextureView tv) tv.OnPause();
         _pump?.Stop();
         base.OnPause();
     }

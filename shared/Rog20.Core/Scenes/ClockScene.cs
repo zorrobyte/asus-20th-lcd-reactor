@@ -19,7 +19,7 @@ public sealed class ClockScene : IScene
 
     public void DrawGpu(SKCanvas c, DashboardState st)
     {
-        var now = DateTime.Now;
+        var now = SceneClock.Now;
         Glow(c, new SKPoint(W / 2f, H * 0.55f), W * 0.5f);
         Label(c, now.ToString("HH:mm"), W / 2f, 640, 520, Text, SKTextAlign.Center, bold: true);
         Seconds(c, now, 340, W - 340, 750);
@@ -28,7 +28,7 @@ public sealed class ClockScene : IScene
 
     public void DrawAio(SKCanvas c, DashboardState st)
     {
-        var now = DateTime.Now;
+        var now = SceneClock.Now;
         // Top screen: the time. Bottom screen: the date and the seconds.
         Glow(c, new SKPoint(W / 2f, H), W * 0.6f);
         Label(c, now.ToString("HH:mm"), W / 2f, 800, 620, Text, SKTextAlign.Center, bold: true);
