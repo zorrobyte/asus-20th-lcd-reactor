@@ -10,11 +10,16 @@ using SkiaSharp;
 //   Rog20Monitor --scale S       frame size relative to the 2240x1080 panel (default 1.0). The screens
 //                                decode each JPEG on-device, so smaller frames display at higher rates.
 
+//   Rog20Monitor --idle MODE     what to show when no game is running: monitor (default), theme
+//                                (animated reactor/warp scenes) or cycle (alternate every 30 s)
+
 string? previewDir = null;
 int fps = 10, pollMs = 250;
 float scale = 1f;
+string idle = "monitor";
 for (int i = 0; i < args.Length; i++)
 {
+    if (args[i] == "--idle" && i + 1 < args.Length) idle = args[++i].ToLowerInvariant();
     if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
@@ -141,12 +146,30 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
     }
 });
 
+// OLED burn-in guard: every frame is drawn shifted along a slow Lissajous path (±14 px at full
+// resolution, ~6-7 minute cycle) so static edges and labels never sit on the same pixels for long.
+void ApplyPixelShift(SKCanvas c)
+{
+    double t = DateTime.UtcNow.TimeOfDay.TotalSeconds;
+    c.Clear(Gfx.Bg);
+    c.Translate((float)(14 * Math.Sin(t * Math.Tau / 397)), (float)(14 * Math.Sin(t * Math.Tau / 331 + 1.3)));
+}
+
+bool ShowTheme() => idle switch
+{
+    "theme" => true,
+    "cycle" => DateTime.Now.Second / 30 % 2 == 1,
+    _ => false,
+};
+
 // Layouts are authored at 2240x1080 and drawn scaled onto a frameW x frameH surface.
 List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
 {
     using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH));
     surface.Canvas.Scale(scale);
+    ApplyPixelShift(surface.Canvas);
     if (st.Game is { } game) Panels.GameGpu(surface.Canvas, st, game);
+    else if (ShowTheme()) Panels.WarpGpu(surface.Canvas, st);
     else Panels.Gpu(surface.Canvas, st);
     using var img = surface.Snapshot();
     return [("gpu", Encode(img))];
@@ -157,7 +180,9 @@ List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 {
     using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH * 2));
     surface.Canvas.Scale(scale);
+    ApplyPixelShift(surface.Canvas);
     if (st.Game is { } game) Panels.GameAio(surface.Canvas, st, game);
+    else if (ShowTheme()) Panels.ReactorAio(surface.Canvas, st);
     else Panels.Aio(surface.Canvas, st);
     using var img = surface.Snapshot();
     byte[]? top = null, bottom = null;
