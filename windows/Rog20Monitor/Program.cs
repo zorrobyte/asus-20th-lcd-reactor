@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Rog20Monitor;
 using SkiaSharp;
 
@@ -45,6 +46,7 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--off-after" && i + 1 < args.Length) offAfterMin = Math.Max(0, int.Parse(args[++i]));
     else if (args[i] == "--send" && i + 3 < args.Length) i += 3;
     else if (args[i] == "--preview-scene" && i + 2 < args.Length) i += 2;
+    else if (args[i] == "--preview-anim" && i + 1 < args.Length) i += 1;
     else if (args[i] == "--native") native = true;
     else if (args[i] == "--apk" && i + 1 < args.Length) apkPath = args[++i];
     else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
@@ -89,6 +91,8 @@ using var rendererScope = renderer;
 using var sensors = new Sensors();
 using var frameStats = new FrameStats();
 var state = new DashboardState();
+// Godot scenes: their renderers run on the iGPU only while such a scene is on screen (GodotHost.cs).
+using var godot = new GodotHost(() => GodotHost.ReadingsJson(state));
 state.Push(sensors.Read());
 
 if (framesDebug)
@@ -110,6 +114,22 @@ if (previewScene >= 0 && previewScene + 2 < args.Length)
     string id = args[previewScene + 1], dir = args[previewScene + 2];
     Directory.CreateDirectory(dir);
     state.Game = frameStats.Current();
+    if (SceneRegistry.Find(id) is GodotScene)
+    {
+        // Keep "drawing" the scene so GodotHost starts its renderers, until both have sent a frame.
+        var until = DateTime.UtcNow.AddSeconds(30);
+        using var scratch = SKSurface.Create(new SKImageInfo(64, 64));
+        while (DateTime.UtcNow < until)
+        {
+            state.Push(sensors.Read());
+            Scenes.Draw(scratch.Canvas, state, false, id, 0, 0);
+            Scenes.Draw(scratch.Canvas, state, true, id, 0, 0);
+            using var a = ExternalFrames.Latest(ExternalFrames.Key(id, "gpu"));
+            using var b = ExternalFrames.Latest(ExternalFrames.Key(id, "aio"));
+            if (a != null && b != null) break;
+            Thread.Sleep(200);
+        }
+    }
     var start = DateTime.UtcNow;
     foreach (double at in new[] { 0, 1, 2.5 })
     {
@@ -123,6 +143,31 @@ if (previewScene >= 0 && previewScene + 2 < args.Length)
             File.WriteAllBytes(Path.Combine(dir, $"{id}-{target}-{at:0.0}s.png"), png.ToArray());
         }
     }
+    // --preview-anim SECS: also a real-time frame sequence at half resolution (what the screens get) and 12 fps,
+    // in DIR\<id>-<target>\0000.png ..., for docs/make-scene-gifs.ps1.
+    int anim = Array.IndexOf(args, "--preview-anim");
+    if (anim >= 0 && anim + 1 < args.Length && double.TryParse(args[anim + 1], CultureInfo.InvariantCulture, out double secs))
+    {
+        var sw = Stopwatch.StartNew();
+        var lastRead = TimeSpan.Zero;
+        foreach (var (target, aio, h) in new[] { ("gpu", false, Panels.H), ("aio", true, Panels.H * 2) })
+            Directory.CreateDirectory(Path.Combine(dir, $"{id}-{target}"));
+        for (int f = 0; f < secs * 12; f++)
+        {
+            while (sw.Elapsed < TimeSpan.FromSeconds(f / 12.0)) Thread.Sleep(2);
+            if (sw.Elapsed - lastRead > TimeSpan.FromMilliseconds(250)) { state.Push(sensors.Read()); lastRead = sw.Elapsed; }
+            foreach (var (target, aio, h) in new[] { ("gpu", false, Panels.H), ("aio", true, Panels.H * 2) })
+            {
+                using var surface = SKSurface.Create(new SKImageInfo(Panels.W / 2, h / 2));
+                surface.Canvas.Scale(0.5f);
+                Scenes.Draw(surface.Canvas, state, aio, id, 0, 0);
+                using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(Path.Combine(dir, $"{id}-{target}", $"{f:0000}.png"), png.ToArray());
+            }
+        }
+        Console.WriteLine($"wrote {secs * 12:0} animation frames per target");
+    }
+
     var resolved = SceneRegistry.Resolve(id, SceneTargets.Aio, state.Game != null);
     Console.WriteLine($"wrote {id} previews to {dir} (aio resolves to '{resolved.Id}'; an unknown or unsupported id falls back to monitor)");
     return 0;
