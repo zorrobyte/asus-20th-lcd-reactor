@@ -14,6 +14,7 @@
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="SkiaSharp" Version="4.153.1" />
+    <PackageReference Include="Vortice.Direct3D12" Version="3.8.3" />
   </ItemGroup>
 
 </Project>

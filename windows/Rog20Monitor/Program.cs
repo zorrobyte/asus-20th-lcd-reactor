@@ -11,15 +11,19 @@ using SkiaSharp;
 //                                decode each JPEG on-device, so smaller frames display at higher rates.
 //   Rog20Monitor --bench SECS    run sensors and both render loops for SECS seconds without opening
 //                                any screen, then print per-component CPU time
+//   Rog20Monitor --render R      cpu (Skia raster) or gpu (Skia Direct3D 12 on the AMD Radeon iGPU only;
+//                                falls back to cpu if that adapter or context is unavailable)
 
 string? previewDir = null;
+string renderMode = "cpu";
 int fps = 10, pollMs = 250, benchSecs = 0;
 float scale = 1f;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
-    else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
+    else if (args[i] == "--render" && i + 1 < args.Length && args[i + 1] is "gpu" or "cpu") renderMode = args[++i];
+    else if (args[i] == "--fps"&& i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
     else if (args[i] == "--scale" && i + 1 < args.Length)
         scale = Math.Clamp(float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture), 0.25f, 1f);
@@ -30,6 +34,16 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
+
+IFrameRenderer renderer = new CpuRenderer();
+if (renderMode == "gpu")
+{
+    var gpu = GpuRenderer.TryCreate(out var why);
+    if (gpu != null) renderer = gpu;
+    else Console.WriteLine($"GPU rendering unavailable ({why}); falling back to CPU raster");
+}
+Console.WriteLine($"renderer: {renderer.Description}");
+using var rendererScope = renderer;
 
 using var sensors = new Sensors();
 var state = new DashboardState();
@@ -42,6 +56,35 @@ if (previewDir != null)
     Directory.CreateDirectory(previewDir);
     foreach (var (name, jpeg) in RenderGpu(state).Concat(RenderAio(state)))
         File.WriteAllBytes(Path.Combine(previewDir, name + ".jpg"), jpeg);
+    if (renderer is GpuRenderer)
+    {
+        // Same state through the CPU rasterizer, to check that the GPU output matches it.
+        using var cpu = new CpuRenderer();
+        foreach (var (key, h, draw) in new (string, int, Action<SKCanvas>)[]
+                 {
+                     ("gpu", frameH, c => { c.Scale(scale); Panels.Gpu(c, state); }),
+                     ("aio", frameH * 2, c => { c.Scale(scale); Panels.Aio(c, state); }),
+                 })
+        {
+            var a = renderer.Render(key, frameW, h, draw).GetPixelSpan<uint>().ToArray();
+            var b = cpu.Render(key, frameW, h, draw).GetPixelSpan<uint>();
+            long diffPx = 0, sum = 0;
+            int max = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] == b[i]) continue;
+                diffPx++;
+                for (int s = 0; s < 24; s += 8)
+                {
+                    int d = Math.Abs((int)((a[i] >> s) & 0xFF) - (int)((b[i] >> s) & 0xFF));
+                    sum += d;
+                    max = Math.Max(max, d);
+                }
+            }
+            Console.WriteLine($"{key}: GPU vs CPU raster: {diffPx * 100.0 / a.Length:0.00}% of pixels differ, " +
+                              $"max channel diff {max}, mean abs diff {sum / (3.0 * a.Length):0.000}");
+        }
+    }
     Console.WriteLine($"wrote previews to {previewDir}");
     return 0;
 }
@@ -156,44 +199,31 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
 // Layouts are authored at 2240x1080 and drawn scaled onto a frameW x frameH surface.
 List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
 {
-    using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH));
-    SKImage img;
+    SKPixmap pixels;
     using (Prof.Measure("draw.gpu"))
-    {
-        surface.Canvas.Scale(scale);
-        Panels.Gpu(surface.Canvas, st);
-        img = surface.Snapshot();
-    }
-    using (img)
+        pixels = renderer.Render("gpu", frameW, frameH, c => { c.Scale(scale); Panels.Gpu(c, st); });
     using (Prof.Measure("encode.gpu"))
-        return [("gpu", Encode(img))];
+        return [("gpu", Encode(pixels))];
 }
 
 // Renders the AIO as one tall canvas and encodes the two halves in parallel.
 List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 {
-    using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH * 2));
-    SKImage img;
+    SKPixmap pixels;
     using (Prof.Measure("draw.aio"))
-    {
-        surface.Canvas.Scale(scale);
-        Panels.Aio(surface.Canvas, st);
-        img = surface.Snapshot();
-    }
-    using var snapshot = img;
+        pixels = renderer.Render("aio", frameW, frameH * 2, c => { c.Scale(scale); Panels.Aio(c, st); });
     byte[]? top = null, bottom = null;
     Parallel.Invoke(
-        () => { using var m = Prof.Measure("encode.aio (per half)"); using var half = img.Subset(new SKRectI(0, 0, frameW, frameH)); top = Encode(half); },
-        () => { using var m = Prof.Measure("encode.aio (per half)"); using var half = img.Subset(new SKRectI(0, frameH, frameW, frameH * 2)); bottom = Encode(half); });
+        () => { using var m = Prof.Measure("encode.aio (per half)"); top = Encode(pixels.ExtractSubset(new SKRectI(0, 0, frameW, frameH))); },
+        () => { using var m = Prof.Measure("encode.aio (per half)"); bottom = Encode(pixels.ExtractSubset(new SKRectI(0, frameH, frameW, frameH * 2))); });
     return [("aio-top", top!), ("aio-bottom", bottom!)];
 }
 
-static byte[] Encode(SKImage img)
+static byte[] Encode(SKPixmap pixels)
 {
-    using var data = img.Encode(SKEncodedImageFormat.Jpeg, 88);
+    using var data = pixels.Encode(SKEncodedImageFormat.Jpeg, 88);
     return data.ToArray();
 }
-
 // GPU panel = 0B05:1E5A; AIO screens = 0B05:1E2C, told apart by product string
 // ("HID Interface USB2" is the top screen, "USB1" the bottom one).
 static Dictionary<string, AsusScreen> DiscoverScreens()
