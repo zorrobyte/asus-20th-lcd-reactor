@@ -59,7 +59,7 @@ public static class SelfTest
 
         // Settings
         Check("defaults: brightness 100/30, off after 15, 24 fps, scale 0.5, game auto",
-            defaults is { BrightnessDay: 100, BrightnessNight: 30, OffAfterMinutes: 15, Fps: 24, Scale: 0.5f, PixelShift: true, Native: false }
+            defaults is { BrightnessDay: 100, BrightnessNight: 30, OffAfterMinutes: 0, Fps: 24, Scale: 0.5f, PixelShift: true, Native: false }
             && defaults.Gpu.GameAuto && defaults.Aio.GameAuto);
         var round = EngineSettings.FromJson(defaults.ToJson());
         Check("settings round-trip through JSON", round.ToJson() == defaults.ToJson());

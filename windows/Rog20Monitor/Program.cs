@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Rog20Monitor;
 using SkiaSharp;
 
@@ -22,15 +22,16 @@ using SkiaSharp;
 //                                fading around sunrise/sunset in Kokomo, IN (static table, Daylight.cs)
 //   Rog20Monitor --native        let screens running the Rog20Screen app draw the scenes themselves
 //                                (full resolution, 60 fps); --apk PATH overrides the bundled APK
-//   Rog20Monitor --off-after MIN screens dark after MIN minutes without keyboard/mouse input (default 15,
-//                                0 = never); they also go dark while the PC is locked or asleep
+//   Rog20Monitor --off-after MIN screens also dark after MIN minutes without keyboard/mouse input (default 0 =
+//                                off). Regardless, they go dark whenever Windows turns the monitor off and
+//                                while the PC is locked or asleep
 //   Rog20Monitor --settings PATH settings file written by Rog20Control (default %AppData%\Rog20Monitor\settings.json);
 //                                flags above that are given explicitly win over it
 //   Rog20Monitor --background    no console window; log to %LocalAppData%\Rog20Monitor\engine.log (scheduled task)
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
-int fps = 24, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30, offAfterMin = 15;
+int fps = 24, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30, offAfterMin = 0;
 bool framesDebug = false, native = false;
 string apkPath = Path.Combine(AppContext.BaseDirectory, "Rog20Screen.apk");
 float scale = 0.5f;
@@ -210,6 +211,8 @@ void SetBrightness(int? level = null)
 {
     int value = level ?? daylight.BrightnessAt(DateTime.Now);
     engine.Brightness = value; // UI: status
+    // Native mode sends nothing over HID (no frames, no commands): the screens are driven over ADB only.
+    if (native) return;
     foreach (var screen in screens.Values) screen.SendCommand("brightness", $"{{\"value\":{value}}}");
 }
 
@@ -252,7 +255,9 @@ if (native && benchSecs == 0)
         }
     });
 }
-bool IsNative(string name) => links.TryGetValue(name, out var l) && l.Connected;
+// A screen with the app gets no JPEG frames in native mode, even while its app isn't connected; only screens
+// without the app are streamed to.
+bool IsNative(string name) => links.TryGetValue(name, out var l) && (l.Connected || l.Registered);
 // While a screen app update is pushing over ADB, no screen gets HID frames: the bulk ADB transfer and the
 // JPEG stream together have hung a screen's adbd. Screens hold their last frame meanwhile.
 bool Updating() => links.Values.Any(l => l.Updating);
@@ -315,8 +320,9 @@ var sensorLoop = Task.Run(async () =>
     }
 });
 
-// The GPU panel and the AIO pair run independent render/send loops so their work overlaps.
-var loops = new[]
+// The GPU panel and the AIO pair run independent render/send loops so their work overlaps. Native mode streams
+// nothing: HID is only used to find the screens' serial numbers, never opened.
+var loops = native ? [] : new[]
 {
     StreamLoop("gpu", ["gpu"], () => RenderGpu(state)),
     StreamLoop("aio", ["aio-top", "aio-bottom"], () => RenderAio(state)),

@@ -285,7 +285,7 @@ public sealed class AppModel : Observable
     public int BrightnessDay { get => Settings.BrightnessDay; set { Settings.BrightnessDay = value; SettingsChanged(); Raise(nameof(BrightnessDay)); } }
     public int BrightnessNight { get => Settings.BrightnessNight; set { Settings.BrightnessNight = value; SettingsChanged(); Raise(nameof(BrightnessNight)); } }
     public int OffAfterMinutes { get => Settings.OffAfterMinutes; set { Settings.OffAfterMinutes = value; SettingsChanged(); Raise(nameof(OffAfterMinutes), nameof(OffAfterText)); } }
-    public string OffAfterText => Settings.OffAfterMinutes == 0 ? "Never" : $"{Settings.OffAfterMinutes} min";
+    public string OffAfterText => Settings.OffAfterMinutes == 0 ? "With the monitor" : $"{Settings.OffAfterMinutes} min";
     public int Fps { get => Settings.Fps; set { Settings.Fps = value; SettingsChanged(); Raise(nameof(Fps)); } }
     public bool PixelShift { get => Settings.PixelShift; set { Settings.PixelShift = value; SettingsChanged(); Raise(nameof(PixelShift)); } }
     public bool Native { get => Settings.Native; set { Settings.Native = value; SettingsChanged(); Raise(nameof(Native)); } }

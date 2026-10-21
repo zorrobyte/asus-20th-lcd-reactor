@@ -13,7 +13,10 @@ New-Item -ItemType Directory -Force "$out\classes" | Out-Null
 
 function Run($exe, [string[]]$a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" } }
 
-Run "$bt\aapt2.exe" @('link', '-o', "$out\base.apk", '-I', $jar, '--manifest', "$PSScriptRoot\AndroidManifest.xml")
+# The same Barlow fonts the PC renderer embeds, as assets.
+New-Item -ItemType Directory -Force "$out\assets" | Out-Null
+Copy-Item "$PSScriptRoot\..\..\shared\Rog20.Core\Fonts\*.ttf" "$out\assets\"
+Run "$bt\aapt2.exe" @('link', '-o', "$out\base.apk", '-I', $jar, '--manifest', "$PSScriptRoot\AndroidManifest.xml", '-A', "$out\assets")
 $sources = Get-ChildItem "$PSScriptRoot\src" -Recurse -Filter *.java | ForEach-Object FullName
 Run "$jdk\bin\javac.exe" (@('--release', '11', '-classpath', $jar, '-d', "$out\classes") + $sources)
 $classes = Get-ChildItem "$out\classes" -Recurse -Filter *.class | ForEach-Object FullName

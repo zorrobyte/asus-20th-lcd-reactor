@@ -37,7 +37,7 @@ public sealed class EngineSettings
     public int BrightnessNight { get; set; } = 30;
 
     /// <summary>Minutes without keyboard/mouse input before the screens go dark; 0 = never.</summary>
-    public int OffAfterMinutes { get; set; } = 15;
+    public int OffAfterMinutes { get; set; } = 0; // 0: the screens just follow the monitor
 
     /// <summary>JPEG frames per second per screen.</summary>
     public int Fps { get; set; } = 24;

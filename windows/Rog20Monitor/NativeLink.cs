@@ -28,6 +28,12 @@ public sealed class NativeLink : IDisposable
     public string Role => _role;
     public bool Connected { get { lock (_gate) return _stream != null; } }
 
+    /// <summary>
+    /// False once the screen turned out not to have the app; until then assumed true, so a screen that has it
+    /// never gets JPEG frames, not even while the app starts.
+    /// </summary>
+    public bool Registered { get; private set; } = true;
+
     /// <summary>True while the app is being pushed; the caller pauses HID streaming so the USB link carries only ADB.</summary>
     public bool Updating { get; private set; }
 
@@ -99,6 +105,7 @@ public sealed class NativeLink : IDisposable
         if (!File.Exists(_apk)) throw new FileNotFoundException("screen app APK not built", _apk);
         if (!Adb($"shell pm path {Package}").Contains("package:"))
         {
+            Registered = false;
             _nextAttempt = DateTime.UtcNow.AddMinutes(10);
             throw new InvalidOperationException("screen app not registered on this screen (one-time setup: android/README.md)");
         }
@@ -122,7 +129,8 @@ public sealed class NativeLink : IDisposable
             Thread.Sleep(500); // let a JPEG frame already in flight finish
             Adb($"shell am force-stop {Package}");
             Adb($"push \"{_apk}\" /data/rog20/Rog20Screen.apk", timeoutMs: 120_000);
-            Adb($"push \"{libs}{Path.DirectorySeparatorChar}.\" /data/rog20/lib/arm64/", timeoutMs: 120_000);
+            if (Directory.EnumerateFiles(libs).Any()) // the plain-Java app has no native libraries
+                Adb($"push \"{libs}{Path.DirectorySeparatorChar}.\" /data/rog20/lib/arm64/", timeoutMs: 120_000);
             Adb("shell \"chmod 644 /data/rog20/Rog20Screen.apk /data/rog20/lib/arm64/*.so; " +
                 "chcon -R u:object_r:system_file:s0 /data/rog20; echo " + want + " > /data/rog20/version\"");
         }
@@ -160,10 +168,13 @@ public sealed class NativeLink : IDisposable
         _client = null;
     }
 
-    /// <summary>Disconnects and stops the app, so the stock HomeUI shows again.</summary>
+    /// <summary>
+    /// Disconnects and stops the app, so the stock HomeUI shows again. Deleting the app's heartbeat tells the
+    /// screen's ADB watchdog this stop is on purpose (otherwise it would take the silence for a wedged ADB).
+    /// </summary>
     public void Dispose()
     {
         lock (_gate) CloseLocked();
-        try { Adb($"shell am force-stop {Package}"); } catch { }
+        try { Adb($"shell \"rm -f /data/user/0/{Package}/files/heartbeat; am force-stop {Package}\""); } catch { }
     }
 }

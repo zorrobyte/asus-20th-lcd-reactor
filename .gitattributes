@@ -1,0 +1,3 @@
+# Run on the screens (Android sh / init): must keep LF endings.
+*.sh text eol=lf
+*.rc text eol=lf

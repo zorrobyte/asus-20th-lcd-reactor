@@ -103,7 +103,7 @@ corrupting the picture.
 | `--fps N` | `24` | Frames per second per screen |
 | `--poll MS` | `250` | Sensor poll interval |
 | `--brightness-day N` / `--brightness-night N` | `100` / `30` | Brightness 0-100, faded around sunrise and sunset |
-| `--off-after MIN` | `15` | Screens go dark after this long without keyboard/mouse input; `0` = never |
+| `--off-after MIN` | `0` | Screens also go dark after this long without keyboard/mouse input; `0` = off. They always go dark while Windows has the monitor off, and while the PC is locked or asleep |
 | `--render gpu\|cpu` | `gpu` | Draw on the AMD iGPU (falls back to CPU if it's unavailable) |
 | `--jpeg turbo\|skia` | `turbo` | JPEG encoder |
 | `--preview DIR` | | Render every screen once to `DIR` as JPEG and exit |
@@ -150,6 +150,14 @@ dotnet build -c Release
   before: monitor and theme alternating every 30 s, game mode on.
 - **Start with Windows** registers the engine as the scheduled task `Rog20Monitor` (at logon, highest
   privileges, `--background`), which takes one UAC prompt; the app itself starts from the Run key.
+
+On the author's PC the engine runs from that scheduled task (streaming, the default), the control app has a
+desktop shortcut, Windows never sleeps on AC power, and the monitor keeps its own sleep timeout: the screens
+go dark whenever Windows turns the monitor off and come back with it.
+
+Rendering on the screens themselves (full resolution, 60 fps, `--native`) was built and is shelved for now;
+see [`android/README.md`](android/README.md) for what works, how the screens were put back to stock, and the
+open ADB problem.
 
 The app talks to the engine over the named pipe `\\.\pipe\Rog20Monitor.Control`, one JSON line per message
 (`Control.cs`). The pipe only admits the same user, so the elevated engine can take commands from the

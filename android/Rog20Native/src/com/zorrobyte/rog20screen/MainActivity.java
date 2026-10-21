@@ -2,10 +2,8 @@ package com.zorrobyte.rog20screen;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -13,24 +11,57 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.time.LocalDateTime;
 import java.util.Locale;
 
 /**
- * Stage 1 of the plain-Android screen app: a stability test. It draws a clock and frame statistics every
- * vsync through Android's normal hardware-accelerated view drawing (no OpenGL of its own, no PC link) and
- * logs the frame rate under the Rog20 tag every 5 s. The text drifts slowly so it doesn't mark the OLED.
+ * Fullscreen renderer for one ROG Edition 20 screen, drawn with Android's own hardware-accelerated view
+ * drawing (no OpenGL of our own). The PC sends readings and picks the scene; this draws it at the panel's
+ * 2240x1080 and display rate. Intent extra "role": gpu | aio-top | aio-bottom.
  */
 public class MainActivity extends Activity {
     static final String TAG = "Rog20";
+
+    /** Without an update for this long the PC is gone; show a dim idle screen instead of stale numbers. */
+    private static final double STALE_SECONDS = 5;
+    /** After this long without updates (or this long after launch with none) the app closes and HomeUI shows. */
+    private static final double STEP_ASIDE_SECONDS = 8, FIRST_UPDATE_SECONDS = 20;
+
+    private DataLink link;
+    private final State state = new State();
+    private final long started = SystemClock.uptimeMillis();
+    private volatile String role = "gpu";
+    private State.Update shown;
+    private boolean steppingAside;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(new TestView(this));
-        Log.i(TAG, "native test app started");
+        Gfx.loadFonts(getAssets());
+        applyIntent(getIntent());
+        link = new DataLink(new java.io.File(getFilesDir(), "heartbeat"));
+        link.start();
+        setContentView(new ScreenView(this));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyIntent(intent);
+    }
+
+    private void applyIntent(Intent intent) {
+        String r = intent == null ? null : intent.getStringExtra("role");
+        if (r != null) role = r;
+        Log.i(TAG, "role=" + role);
+    }
+
+    @Override
+    protected void onDestroy() {
+        link.close();
+        super.onDestroy();
     }
 
     @Override
@@ -44,48 +75,81 @@ public class MainActivity extends Activity {
         }
     }
 
-    static final class TestView extends View {
-        private final Paint big = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint small = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
-        private final long started = SystemClock.elapsedRealtime();
+    private final class ScreenView extends View {
         private long windowStart = SystemClock.uptimeMillis(), lastFrame;
         private int frames;
-        private float fps, maxGapMs, windowMaxGap;
+        private float maxGap;
+        private double drawMs;
 
-        TestView(Context context) {
-            super(context);
-            big.setColor(Color.rgb(0xE5, 0xB5, 0x44));
-            big.setTextSize(260);
-            big.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-            big.setTextAlign(Paint.Align.CENTER);
-            small.setColor(Color.rgb(0xB0, 0xB0, 0xB8));
-            small.setTextSize(48);
-            small.setTextAlign(Paint.Align.CENTER);
-        }
+        ScreenView(Context context) { super(context); }
 
         @Override
         protected void onDraw(Canvas canvas) {
+            long t0 = SystemClock.uptimeMillis();
+            canvas.save();
+            canvas.scale(getWidth() / (float) Monitor.W, getHeight() / (float) Monitor.H);
+
+            State.Update u = link.latest();
+            if (u != null && u != shown) { state.push(u.now); shown = u; }
+            double age = link.age();
+
+            if (u != null && age < STALE_SECONDS) {
+                // The PC owns the clock; the screens' own clocks are unreliable.
+                LocalDateTime now = u.localTime != null ? u.localTime.plusNanos((long) (age * 1e9)) : LocalDateTime.now();
+                canvas.translate(u.shiftX, u.shiftY);
+                drawScene(canvas, u.scene, now);
+            } else {
+                // Dim and drifting, so even a long wait doesn't mark the OLED.
+                canvas.drawColor(Gfx.BG);
+                double s = SystemClock.uptimeMillis() / 1000.0 * 4;
+                float dx = (float) (14 * Math.sin(s * 2 * Math.PI / 397)) * 20, dy = (float) (14 * Math.sin(s * 2 * Math.PI / 331 + 1.3)) * 10;
+                Gfx.label(canvas, link.connected() ? "ROG EDITION 20  ·  NO DATA" : "ROG EDITION 20  ·  WAITING FOR PC",
+                        Monitor.W / 2f + dx, Monitor.H / 2f + dy, 48, Gfx.GOLD_DIM, Gfx.Align.CENTER, true);
+            }
+            canvas.restore();
+            trackFrame(t0);
+
+            boolean gone = u == null ? (SystemClock.uptimeMillis() - started) / 1000.0 > FIRST_UPDATE_SECONDS : age > STEP_ASIDE_SECONDS;
+            if (gone && !steppingAside) {
+                steppingAside = true;
+                Log.i(TAG, "no data from the PC; closing so HomeUI shows");
+                finish();
+                return;
+            }
+            postInvalidateOnAnimation();
+        }
+
+        private void drawScene(Canvas c, String scene, LocalDateTime now) {
+            if ("black".equals(scene)) { c.drawColor(0xFF000000); return; }
+            // Only the monitor scene is ported so far; everything else shows it too.
+            switch (role) {
+                case "aio-top":
+                    Gfx.background(c, Monitor.W, Monitor.H * 2);
+                    Monitor.cpuHalf(c, state);
+                    break;
+                case "aio-bottom":
+                    // The bottom screen shows the lower half of the 2240x2160 AIO canvas.
+                    c.translate(0, -Monitor.H);
+                    Gfx.background(c, Monitor.W, Monitor.H * 2);
+                    c.translate(0, Monitor.H);
+                    Monitor.systemHalf(c, state, now);
+                    break;
+                default:
+                    Monitor.gpu(c, state, now);
+            }
+        }
+
+        private void trackFrame(long t0) {
             long now = SystemClock.uptimeMillis();
-            if (lastFrame != 0) windowMaxGap = Math.max(windowMaxGap, now - lastFrame);
+            if (lastFrame != 0) maxGap = Math.max(maxGap, now - lastFrame);
             lastFrame = now;
             frames++;
-            if (now - windowStart >= 5000) {
-                fps = frames * 1000f / (now - windowStart);
-                maxGapMs = windowMaxGap;
-                Log.i(TAG, String.format(Locale.US, "FRAMESTATS native-test %dx%d fps=%.1f maxGap=%.0fms up=%ds",
-                        getWidth(), getHeight(), fps, maxGapMs, (SystemClock.elapsedRealtime() - started) / 1000));
-                windowStart = now; frames = 0; windowMaxGap = 0;
-            }
-
-            canvas.drawColor(Color.rgb(6, 6, 9));
-            double t = now / 1000.0;
-            float dx = (float) (40 * Math.sin(t * 2 * Math.PI / 397)), dy = (float) (25 * Math.sin(t * 2 * Math.PI / 331 + 1.3));
-            float cx = getWidth() / 2f + dx, cy = getHeight() / 2f + dy;
-            canvas.drawText(clock.format(new Date()), cx, cy + 60, big);
-            canvas.drawText(String.format(Locale.US, "NATIVE TEST  ·  %.1f FPS  ·  MAX GAP %.0f MS  ·  UP %d S",
-                    fps, maxGapMs, (SystemClock.elapsedRealtime() - started) / 1000), cx, cy + 200, small);
-            postInvalidateOnAnimation();
+            drawMs += now - t0;
+            if (now - windowStart < 5000) return;
+            State.Update u = link.latest();
+            Log.i(TAG, String.format(Locale.US, "FRAMESTATS role=%s scene=%s fps=%.1f draw=%.1fms maxGap=%.0fms age=%.2fs",
+                    role, u == null ? "-" : u.scene, frames * 1000f / (now - windowStart), drawMs / frames, maxGap, link.age()));
+            windowStart = now; frames = 0; maxGap = 0; drawMs = 0;
         }
     }
 }

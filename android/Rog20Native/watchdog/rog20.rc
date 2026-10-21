@@ -1,0 +1,11 @@
+# Rog20 ADB watchdog (see watchdog.sh). Installed as /product/etc/init/rog20.rc; the script itself lives in
+# /data/rog20 so it can be changed without touching /product. If the script is missing, nothing happens.
+service rog20wd /system/bin/sh /data/rog20/watchdog.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start rog20wd
