@@ -38,6 +38,14 @@ if (previewDir != null)
     return;
 }
 
+// Two writers interleaving 0x5C reports corrupt every frame, so only one instance may drive the screens.
+using var screenLock = new Mutex(initiallyOwned: true, @"Global\Rog20Monitor.Screens", out bool ownsScreens);
+if (!ownsScreens)
+{
+    Console.Error.WriteLine("another Rog20Monitor instance is already driving the screens; exiting");
+    return;
+}
+
 if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
     Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
 
