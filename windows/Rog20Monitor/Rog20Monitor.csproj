@@ -13,6 +13,7 @@
   <ItemGroup>
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.13" />
     <!-- Only for its native libjpeg-turbo build (turbojpeg.dll), called directly from Jpeg.cs. -->
     <PackageReference Include="Quamotion.TurboJpegWrapper" Version="2.0.32" IncludeAssets="native" PrivateAssets="all" />
     <PackageReference Include="SkiaSharp" Version="4.153.1" />

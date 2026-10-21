@@ -5,34 +5,38 @@ using SkiaSharp;
 // Usage:
 //   Rog20Monitor                 stream dashboards to every connected Edition 20 screen
 //   Rog20Monitor --preview DIR   render each screen once to DIR as JPEG and exit
-//   Rog20Monitor --fps N         frames per second per screen (default 10)
+//   Rog20Monitor --fps N         frames per second per screen (default 24)
 //   Rog20Monitor --poll MS       sensor poll interval in milliseconds (default 250)
-//   Rog20Monitor --scale S       frame size relative to the 2240x1080 panel (default 1.0). The screens
-//                                decode each JPEG on-device, so smaller frames display at higher rates.
+//   Rog20Monitor --scale S       frame size relative to the 2240x1080 panel (default 0.5). The screens
+//                                decode each JPEG on-device: at 0.5 they show ~23 fps, at 1.0 only ~8.
 //   Rog20Monitor --bench SECS    run sensors and both render loops for SECS seconds without opening
 //                                any screen, then print per-component CPU time
 //   Rog20Monitor --jpeg E        turbo (libjpeg-turbo, default; falls back to skia if missing) or skia
 //   Rog20Monitor --render R      gpu (default: Skia Direct3D 12 on the AMD Radeon iGPU only;
 //                                falls back to cpu if that adapter or context is unavailable) or cpu
 
-//   Rog20Monitor --idle MODE     what to show when no game is running: monitor (default), theme
-//                                (animated reactor/warp scenes) or cycle (alternate every 30 s)
+//   Rog20Monitor --idle MODE     what to show when no game is running: monitor, theme (animated
+//                                reactor/warp scenes) or cycle (alternate every 30 s, default)
 
 //   Rog20Monitor --brightness-day N / --brightness-night N   screen brightness 0-100 (default 100 / 30)
 //                                fading around sunrise/sunset in Kokomo, IN (static table, Daylight.cs)
+//   Rog20Monitor --off-after MIN screens dark after MIN minutes without keyboard/mouse input (default 15,
+//                                0 = never); they also go dark while the PC is locked or asleep
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
-int fps = 10, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30;
+int fps = 24, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30, offAfterMin = 15;
 bool framesDebug = false;
-float scale = 1f;
-string idle = "monitor";
+float scale = 0.5f;
+string idle = "cycle";
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--idle" && i + 1 < args.Length) idle = args[++i].ToLowerInvariant();
     else if (args[i] == "--brightness-day" && i + 1 < args.Length) brightDay = Math.Clamp(int.Parse(args[++i]), 0, 100);
     else if (args[i] == "--brightness-night" && i + 1 < args.Length) brightNight = Math.Clamp(int.Parse(args[++i]), 0, 100);
     else if (args[i] == "--frames-debug") framesDebug = true;
+    else if (args[i] == "--off-after" && i + 1 < args.Length) offAfterMin = Math.Max(0, int.Parse(args[++i]));
+    else if (args[i] == "--send" && i + 3 < args.Length) i += 3;
     else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
     else if (args[i] == "--render" && i + 1 < args.Length && args[i + 1] is "gpu" or "cpu") renderMode = args[++i];
@@ -135,6 +139,14 @@ if (benchSecs == 0)
     if (Process.GetProcessesByName("ASUS InfoHub Edition 20").Length > 0)
         Console.WriteLine("warning: ASUS InfoHub is running and will fight over the screens; close it first.");
     screens = DiscoverScreens();
+    // Troubleshooting: --send SCREEN CMD JSON sends one command to one screen and exits.
+    int send = Array.IndexOf(args, "--send");
+    if (send >= 0)
+    {
+        var target = screens[args[send + 1]];
+        Console.WriteLine($"{args[send + 2]} {args[send + 3]} -> {target.Name}: {target.SendCommand(args[send + 2], args[send + 3])}");
+        return 0;
+    }
     if (screens.Count == 0)
     {
         Console.Error.WriteLine(AsusScreen.HidDisabled ? "HID disabled by ROG20_NO_HID=1" : "no ROG Edition 20 screens found");
@@ -202,15 +214,30 @@ if (benchSecs == 0)
 var daylight = new Daylight(brightDay, brightNight);
 var (sunrise, sunset) = daylight.SunTimes(DateTime.Today);
 Console.WriteLine($"brightness: day {brightDay}, night {brightNight}; sunrise {sunrise:HH:mm}, sunset {sunset:HH:mm}");
+void SetBrightness(int? level = null)
+{
+    int value = level ?? daylight.BrightnessAt(DateTime.Now);
+    foreach (var screen in screens.Values) screen.SendCommand("brightness", $"{{\"value\":{value}}}");
+}
+
+using var power = benchSecs == 0
+    ? new ScreenPower(TimeSpan.FromMinutes(offAfterMin), () => state.Game != null, SetBrightness)
+    : null;
+byte[] blackFrame = BlackFrame();
+
 var brightnessLoop = Task.Run(async () =>
 {
     int last = -1;
     while (!cts.IsCancellationRequested)
     {
-        int level = daylight.BrightnessAt(DateTime.Now);
-        if (level != last) Console.WriteLine($"{DateTime.Now:HH:mm:ss} brightness {level}");
-        last = level;
-        foreach (var screen in screens.Values) screen.SendCommand("brightness", $"{{\"value\":{level}}}");
+        // While paused the screens are dark; a brightness command would light them again.
+        if (power is not { Active: false })
+        {
+            int level = daylight.BrightnessAt(DateTime.Now);
+            if (level != last) Console.WriteLine($"{DateTime.Now:HH:mm:ss} brightness {level}");
+            last = level;
+            SetBrightness(level);
+        }
         await Task.Delay(TimeSpan.FromMinutes(1), cts.Token).ContinueWith(_ => { });
     }
 });
@@ -235,6 +262,14 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
     int frameCount = 0;
     while (!cts.IsCancellationRequested)
     {
+        if (power is { Active: false })
+        {
+            // A black frame keeps the OLED pixels off; without frames the screens play their standby video.
+            foreach (var name in label == "gpu" ? ["gpu"] : new[] { "aio-top", "aio-bottom" })
+                if (screens.TryGetValue(name, out var screen)) screen.Send(blackFrame);
+            await Task.Delay(1000, cts.Token).ContinueWith(_ => { });
+            continue;
+        }
         var start = clock.Elapsed;
         List<(string Name, byte[] Jpeg)> frames;
         using (Prof.Measure($"frame.{label} (total)")) frames = render();
@@ -311,6 +346,13 @@ List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 }
 
 static byte[] Encode(SKPixmap pixels) => Jpeg.Encode(pixels);
+
+byte[] BlackFrame()
+{
+    using var bmp = new SKBitmap(frameW, frameH);
+    bmp.Erase(SKColors.Black);
+    return Encode(bmp.PeekPixels());
+}
 // GPU panel = 0B05:1E5A; AIO screens = 0B05:1E2C, told apart by product string
 // ("HID Interface USB2" is the top screen, "USB1" the bottom one).
 static Dictionary<string, AsusScreen> DiscoverScreens()

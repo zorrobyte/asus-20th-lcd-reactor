@@ -92,47 +92,60 @@ public sealed class AsusScreen : IDisposable
     /// len = payload + 5, checksum = (len bytes + payload bytes) &amp; 0xFF, and 5A/5B are escaped as
     /// 5B 01 / 5B 02. The payload is an HTTP-like "POST &lt;cmd&gt; 1" request. Replies are not awaited.
     /// </summary>
-    public bool SendCommand(string cmd, string json)
+    public bool SendCommand(string cmd, string json = "{}")
     {
-        lock (_writeLock)
+        lock (_writeLock) return WriteCommand(cmd, json, out _);
+    }
+
+    private bool WriteCommand(string cmd, string json, out int seq)
+    {
+        seq = 0;
+        if (_stream == null && !TryOpen()) return false;
+        seq = _seq++;
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        byte[] payload;
+        int len;
+        while (true)
         {
-            if (_stream == null && !TryOpen()) return false;
-            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            byte[] payload = System.Text.Encoding.ASCII.GetBytes(
-                $"POST {cmd} 1\r\nSeqNumber={_seq++}\r\nDate={now}\r\nContentType=json\r\nContentLength={json.Length}\r\n\r\n{json}");
-
-            int len = payload.Length + 5;
-            byte lenHi = (byte)(len >> 8), lenLo = (byte)len;
-            int sum = lenHi + lenLo;
-            foreach (var b in payload) sum += b;
-
-            var frame = new List<byte> { 0x5A, lenHi, lenLo };
-            foreach (var b in payload.Append((byte)sum)) AppendEscaped(frame, b);
-            frame.Add(0x5A);
-            if (frame.Count > ReportSize) throw new ArgumentException("command does not fit in one report");
-
-            var report = new byte[ReportSize + 1]; // [0] = HID report ID 0
-            frame.CopyTo(report, 1);
-            try
-            {
-                _stream!.Write(report);
-                return true;
-            }
-            catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException)
-            {
-                Console.Error.WriteLine($"[{Name}] command {cmd} failed: {e.Message}");
-                Close();
-                return false;
-            }
+            payload = System.Text.Encoding.ASCII.GetBytes(
+                $"POST {cmd} 1\r\nSeqNumber={seq}\r\nDate={now}\r\nContentType=json\r\nContentLength={json.Length}\r\n\r\n{json}");
+            len = payload.Length + 5;
+            // The length bytes are not escaped, so a length byte of 0x5A/0x5B ends or corrupts the frame on the
+            // screen; HomeUI then crashes (getDataByFrame index out of bounds) and its kernel can panic on the
+            // closed /dev/hidg0. Pad the JSON with a space until neither length byte is a marker.
+            if (!IsMarker((byte)(len >> 8)) && !IsMarker((byte)len)) break;
+            json += " ";
         }
+        byte lenHi = (byte)(len >> 8), lenLo = (byte)len;
+        int sum = lenHi + lenLo;
+        foreach (var b in payload) sum += b;
 
-        static void AppendEscaped(List<byte> frame, byte b)
+        var frame = new List<byte> { 0x5A, lenHi, lenLo };
+        foreach (var b in payload.Append((byte)sum))
         {
-            if (b == 0x5A) { frame.Add(0x5B); frame.Add(0x01); }
-            else if (b == 0x5B) { frame.Add(0x5B); frame.Add(0x02); }
+            if (b == 0x5A) frame.AddRange([0x5B, 0x01]);
+            else if (b == 0x5B) frame.AddRange([0x5B, 0x02]);
             else frame.Add(b);
         }
+        frame.Add(0x5A);
+        if (frame.Count > ReportSize) throw new ArgumentException("command does not fit in one report");
+
+        var report = new byte[ReportSize + 1]; // [0] = HID report ID 0
+        frame.CopyTo(report, 1);
+        try
+        {
+            _stream!.Write(report);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException)
+        {
+            Console.Error.WriteLine($"[{Name}] command {cmd} failed: {e.Message}");
+            Close();
+            return false;
+        }
     }
+
+    private static bool IsMarker(byte b) => b is 0x5A or 0x5B;
 
     private bool TryOpen()
     {
