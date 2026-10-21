@@ -47,6 +47,15 @@ public static partial class Panels
 
     private static readonly ReactorState Reactor = new();
 
+    /// <summary>Dial rotation speed in radians/s: a slow drift that quickens under CPU load.</summary>
+    public static float ReactorSpinRate(Snapshot s) => 0.04f + (float.IsNaN(s.CpuLoad) ? 0 : s.CpuLoad / 100f) * 0.5f;
+
+    /// <summary>
+    /// When set (on the screens), supplies the dial rotation from the PC instead of integrating it locally,
+    /// so the top and bottom AIO halves of the dial stay aligned across the seam.
+    /// </summary>
+    public static Func<float>? ReactorSpinSource { get; set; }
+
     /// <summary>
     /// A precision-instrument dial centred on the seam between the two AIO screens: a rotating tick bezel,
     /// one fine radial bar per CPU thread (length = load), a CPU temperature arc, and the seam itself drawn
@@ -58,7 +67,7 @@ public static partial class Panels
         var r = Reactor;
         r.Clock.Tick();
         float load = float.IsNaN(s.CpuLoad) ? 0 : s.CpuLoad / 100f;
-        r.Spin += r.Clock.Dt * (0.04f + load * 0.5f); // radians/s: a slow drift that quickens under load
+        r.Spin = ReactorSpinSource?.Invoke() ?? r.Spin + r.Clock.Dt * ReactorSpinRate(s);
 
         var center = new SKPoint(W / 2f, H);
         // Gold until the CPU runs hot, then towards red; the cool blue of the dashboards would clash here.

@@ -20,4 +20,8 @@
     <PackageReference Include="Vortice.Direct3D12" Version="3.8.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\shared\Rog20.Core\Rog20.Core.csproj" />
+  </ItemGroup>
+
 </Project>

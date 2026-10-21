@@ -292,35 +292,28 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
     }
 });
 
-// OLED burn-in guard: every frame is drawn shifted along a slow Lissajous path (±14 px at full
-// resolution, ~6-7 minute cycle) so static edges and labels never sit on the same pixels for long.
-void ApplyPixelShift(SKCanvas c)
+// The scene for this moment: game when one is in the foreground, otherwise the idle choice
+// (cycle alternates monitor and theme every 30 s).
+string SceneNow(DashboardState st) => st.Game != null ? "game" : idle switch
 {
-    double t = DateTime.UtcNow.TimeOfDay.TotalSeconds;
-    c.Clear(Gfx.Bg);
-    c.Translate((float)(14 * Math.Sin(t * Math.Tau / 397)), (float)(14 * Math.Sin(t * Math.Tau / 331 + 1.3)));
-}
-
-bool ShowTheme() => idle switch
-{
-    "theme" => true,
-    "cycle" => DateTime.Now.Second / 30 % 2 == 1,
-    _ => false,
+    "theme" => "theme",
+    "cycle" => DateTime.Now.Second / 30 % 2 == 1 ? "theme" : "monitor",
+    _ => "monitor",
 };
+
+void DrawScene(SKCanvas c, DashboardState st, bool aio)
+{
+    c.Scale(scale);
+    var (dx, dy) = Scenes.PixelShift(DateTime.UtcNow.TimeOfDay.TotalSeconds);
+    Scenes.Draw(c, st, aio, SceneNow(st), dx, dy);
+}
 
 // Layouts are authored at 2240x1080 and drawn scaled onto a frameW x frameH surface.
 List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
 {
     SKPixmap pixels;
     using (Prof.Measure("draw.gpu"))
-        pixels = renderer.Render("gpu", frameW, frameH, c =>
-        {
-            c.Scale(scale);
-            ApplyPixelShift(c);
-            if (st.Game is { } game) Panels.GameGpu(c, st, game);
-            else if (ShowTheme()) Panels.WarpGpu(c, st);
-            else Panels.Gpu(c, st);
-        });
+        pixels = renderer.Render("gpu", frameW, frameH, c => DrawScene(c, st, aio: false));
     using (Prof.Measure("encode.gpu"))
         return [("gpu", Encode(pixels))];
 }
@@ -330,14 +323,7 @@ List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 {
     SKPixmap pixels;
     using (Prof.Measure("draw.aio"))
-        pixels = renderer.Render("aio", frameW, frameH * 2, c =>
-        {
-            c.Scale(scale);
-            ApplyPixelShift(c);
-            if (st.Game is { } game) Panels.GameAio(c, st, game);
-            else if (ShowTheme()) Panels.ReactorAio(c, st);
-            else Panels.Aio(c, st);
-        });
+        pixels = renderer.Render("aio", frameW, frameH * 2, c => DrawScene(c, st, aio: true));
     byte[]? top = null, bottom = null;
     Parallel.Invoke(
         () => { using var m = Prof.Measure("encode.aio (per half)"); top = Encode(pixels.ExtractSubset(new SKRectI(0, 0, frameW, frameH))!); },

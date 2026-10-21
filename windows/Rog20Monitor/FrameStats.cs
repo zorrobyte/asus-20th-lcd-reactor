@@ -4,16 +4,6 @@ using System.Runtime.InteropServices;
 
 namespace Rog20Monitor;
 
-/// <summary>Frame timing of the game in the foreground, for the last second and recent history.</summary>
-public sealed class GameFrames
-{
-    public string Name = "";
-    public float Fps = float.NaN, Low1 = float.NaN;         // average and 1% low over the last second
-    public float FrameTimeMs = float.NaN, LatencyMs = float.NaN, GpuBusyPct = float.NaN;
-    public float[] RecentFrameTimes = [];                    // last ~240 frame times (ms)
-    public DateTime Since = DateTime.Now;
-}
-
 /// <summary>
 /// Streams PresentMon's CSV output (ETW-based, needs admin) and tracks the foreground process.
 /// A process counts as a game when it owns the foreground window and presents at >= 30 fps.

@@ -2,26 +2,6 @@ using LibreHardwareMonitor.Hardware;
 
 namespace Rog20Monitor;
 
-public sealed record DriveTemp(string Name, float Temp);
-
-/// <summary>One reading of everything the dashboards show. NaN = not available.</summary>
-public sealed class Snapshot
-{
-    public float GpuTemp = float.NaN, GpuMemJunction = float.NaN, GpuPower = float.NaN, GpuLoad = float.NaN;
-    public float GpuCoreClock = float.NaN, GpuMemClock = float.NaN, VramUsedMb = float.NaN, VramTotalMb = float.NaN;
-    public float[] GpuFans = [];
-
-    public float CpuTemp = float.NaN, Ccd1 = float.NaN, Ccd2 = float.NaN, CpuPower = float.NaN, CpuLoad = float.NaN, CpuClock = float.NaN;
-    public float[] CoreLoads = [];
-
-    public float PumpRpm = float.NaN;
-    public float[] RadiatorFans = [];
-
-    public float RamUsedGb = float.NaN, RamTotalGb = float.NaN, DimmMax = float.NaN;
-    public List<DriveTemp> Drives = [];
-    public float NetDown = float.NaN, NetUp = float.NaN; // bytes/s
-}
-
 /// <summary>
 /// Reads sensors with LibreHardwareMonitor (through the PawnIO driver; needs admin).
 /// The Crosshair X870E Edition 20's Nuvoton NCT6701D is not mapped by LHM yet, so its fans

@@ -16,12 +16,16 @@ public static class Gfx
     public static readonly SKColor Cool = new(0x3F, 0xC1, 0xFF);
     public static readonly SKColor Hot = new(0xFF, 0x3B, 0x30);
 
-    private static readonly SKTypeface Bold = Face(SKFontStyleWeight.Bold);
-    private static readonly SKTypeface Semi = Face(SKFontStyleWeight.SemiBold);
+    private static readonly SKTypeface Bold = Face("BarlowSemiCondensed-Bold.ttf");
+    private static readonly SKTypeface Semi = Face("BarlowSemiCondensed-SemiBold.ttf");
 
-    private static SKTypeface Face(SKFontStyleWeight weight) =>
-        SKTypeface.FromFamilyName("Bahnschrift", weight, SKFontStyleWidth.Condensed, SKFontStyleSlant.Upright)
-        ?? SKTypeface.FromFamilyName("Segoe UI", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+    /// <summary>Loads a font bundled in this assembly, so Windows and the screens draw identical text.</summary>
+    private static SKTypeface Face(string file)
+    {
+        using var stream = typeof(Gfx).Assembly.GetManifestResourceStream("Fonts." + file)
+                           ?? throw new InvalidOperationException($"font resource {file} missing");
+        return SKTypeface.FromStream(stream) ?? SKTypeface.Default;
+    }
 
     /// <summary>Cool below <paramref name="lo"/>, gold around <paramref name="mid"/>, red at <paramref name="hi"/>.</summary>
     public static SKColor Heat(float v, float lo, float mid, float hi)
