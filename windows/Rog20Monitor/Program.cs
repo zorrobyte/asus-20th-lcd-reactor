@@ -253,6 +253,9 @@ if (native && benchSecs == 0)
     });
 }
 bool IsNative(string name) => links.TryGetValue(name, out var l) && l.Connected;
+// While a screen app update is pushing over ADB, no screen gets HID frames: the bulk ADB transfer and the
+// JPEG stream together have hung a screen's adbd. Screens hold their last frame meanwhile.
+bool Updating() => links.Values.Any(l => l.Updating);
 
 // UI: status hooks, live settings changes and the control channel for Rog20Control (EngineHost.cs, ControlServer.cs).
 engine.Bench = benchSecs > 0;
@@ -332,9 +335,9 @@ Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] J
     int frameCount = 0;
     while (!cts.IsCancellationRequested)
     {
-        if (targets.All(IsNative))
+        if (targets.All(IsNative) || Updating())
         {
-            // Every screen of this loop draws for itself; nothing to render here.
+            // Every screen of this loop draws for itself (nothing to render here), or an update is pushing.
             await Task.Delay(500, cts.Token).ContinueWith(_ => { });
             continue;
         }

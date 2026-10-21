@@ -74,7 +74,7 @@ public class MainActivity : Activity
     private void BuildView(string kind)
     {
         _pump?.Stop(); _pump = null;
-        if (_view is SKGLSurfaceView oldGl) oldGl.OnPause();
+        if (_view is GlView oldGl) oldGl.OnPause();
         if (kind == "cpu")
         {
             var cv = new SKCanvasView(this);
@@ -84,9 +84,8 @@ public class MainActivity : Activity
         }
         else
         {
-            var gv = new SKGLSurfaceView(this);
-            gv.PaintSurface += (_, e) => Render(e.Surface.Canvas, e.BackendRenderTarget.Width, e.BackendRenderTarget.Height);
-            gv.RenderMode = Android.Opengl.Rendermode.Continuously;
+            var gv = new GlView(this);
+            gv.Paint += Render;
             _view = gv;
         }
         _viewKind = kind;
@@ -105,8 +104,7 @@ public class MainActivity : Activity
         if (_link.Latest is { } u && _link.SecondsSinceUpdate < StaleSeconds)
         {
             bool aio = _role != "gpu";
-            // Each AIO screen shows one half of the 2240x2160 AIO canvas; clipping skips drawing the other half.
-            canvas.ClipRect(new SKRect(0, 0, Panels.W, Panels.H));
+            // Each AIO screen shows one half of the 2240x2160 AIO canvas.
             if (_role == "aio-bottom") canvas.Translate(0, -Panels.H);
             Scenes.Draw(canvas, _link.State, aio, u.Scene, u.ShiftX, u.ShiftY);
         }
@@ -188,14 +186,14 @@ public class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
-        if (_view is SKGLSurfaceView gv) gv.OnResume();
+        if (_view is GlView gv) gv.OnResume();
         _pump?.Start();
         HideSystemUi();
     }
 
     protected override void OnPause()
     {
-        if (_view is SKGLSurfaceView gv) gv.OnPause();
+        if (_view is GlView gv) gv.OnPause();
         _pump?.Stop();
         base.OnPause();
     }

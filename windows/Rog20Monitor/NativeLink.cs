@@ -28,6 +28,9 @@ public sealed class NativeLink : IDisposable
     public string Role => _role;
     public bool Connected { get { lock (_gate) return _stream != null; } }
 
+    /// <summary>True while the app is being pushed; the caller pauses HID streaming so the USB link carries only ADB.</summary>
+    public bool Updating { get; private set; }
+
     public NativeLink(string serial, string role, int localPort, string apk)
     {
         _serial = serial;
@@ -45,9 +48,10 @@ public sealed class NativeLink : IDisposable
         {
             InstallIfNeeded();
             Adb($"forward tcp:{_localPort} tcp:{Wire.DevicePort}");
-            // Always (re)launch: the app closes itself when the PC goes quiet, and on a running app this just
-            // brings it to the front (single-task activity).
-            Adb($"shell am start -n {Package}/{Activity} --es role {_role}");
+            // Launch only if the app isn't running (it closes itself when the PC goes quiet). Relaunching a running
+            // app pauses and resumes it, which costs it its GL context.
+            if (Adb($"shell pidof {Package}").Trim() == "")
+                Adb($"shell am start -n {Package}/{Activity} --es role {_role}");
 
             for (int i = 0; i < 20; i++) // the app needs a moment to start listening
             {
@@ -105,19 +109,26 @@ public sealed class NativeLink : IDisposable
         if (have == want) return;
         Log($"updating screen app to {want} (screen has '{have}')");
 
-        // Per screen: the screens update in parallel and each deletes its folder afterwards.
+        // Per screen, so a leftover folder from another screen's update never mixes in.
         string libs = Path.Combine(Path.GetTempPath(), $"rog20screen-libs-{_role}-{want}");
         Directory.CreateDirectory(libs);
         using (var zip = ZipFile.OpenRead(_apk))
             foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("lib/arm64-v8a/") && e.Name.EndsWith(".so")))
                 e.ExtractToFile(Path.Combine(libs, e.Name), overwrite: true);
 
-        Adb($"shell am force-stop {Package}");
-        Adb($"push \"{_apk}\" /data/rog20/Rog20Screen.apk", timeoutMs: 120_000);
-        Adb($"push \"{libs}{Path.DirectorySeparatorChar}.\" /data/rog20/lib/arm64/", timeoutMs: 120_000);
-        Adb("shell \"chmod 644 /data/rog20/Rog20Screen.apk /data/rog20/lib/arm64/*.so; " +
-            "chcon -R u:object_r:system_file:s0 /data/rog20; echo " + want + " > /data/rog20/version\"");
+        Updating = true;
+        try
+        {
+            Thread.Sleep(500); // let a JPEG frame already in flight finish
+            Adb($"shell am force-stop {Package}");
+            Adb($"push \"{_apk}\" /data/rog20/Rog20Screen.apk", timeoutMs: 120_000);
+            Adb($"push \"{libs}{Path.DirectorySeparatorChar}.\" /data/rog20/lib/arm64/", timeoutMs: 120_000);
+            Adb("shell \"chmod 644 /data/rog20/Rog20Screen.apk /data/rog20/lib/arm64/*.so; " +
+                "chcon -R u:object_r:system_file:s0 /data/rog20; echo " + want + " > /data/rog20/version\"");
+        }
+        finally { Updating = false; }
         Directory.Delete(libs, recursive: true);
+        Log("updated");
     }
 
     private string Adb(string args, int timeoutMs = 15_000)
