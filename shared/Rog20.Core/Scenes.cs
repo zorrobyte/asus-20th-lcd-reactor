@@ -13,29 +13,17 @@ public static class Scenes
         ((float)(14 * Math.Sin(seconds * Math.Tau / 397)), (float)(14 * Math.Sin(seconds * Math.Tau / 331 + 1.3)));
 
     /// <param name="aio">false: the 2240x1080 GPU panel; true: the 2240x2160 AIO canvas (top screen above bottom).</param>
-    /// <param name="scene">monitor, theme, game or black. "game" falls back to monitor when no game is set.</param>
+    /// <param name="scene">
+    /// Any id or alias in <see cref="SceneRegistry"/> (monitor, game, warp, dial, theme, clock, black, ...).
+    /// Unknown ids, scenes the target can't show and "game" without a game fall back to monitor.
+    /// </param>
     public static void Draw(SKCanvas c, DashboardState st, bool aio, string scene, float shiftX, float shiftY)
     {
-        if (scene == "black")
-        {
-            c.Clear(SKColors.Black);
-            return;
-        }
+        var s = SceneRegistry.Resolve(scene, aio ? SceneTargets.Aio : SceneTargets.Gpu, st.Game != null);
         c.Clear(Gfx.Bg);
         c.Save();
         c.Translate(shiftX, shiftY);
-        if (scene == "game" && st.Game is { } game)
-        {
-            if (aio) Panels.GameAio(c, st, game); else Panels.GameGpu(c, st, game);
-        }
-        else if (scene == "theme")
-        {
-            if (aio) Panels.ReactorAio(c, st); else Panels.WarpGpu(c, st);
-        }
-        else
-        {
-            if (aio) Panels.Aio(c, st); else Panels.Gpu(c, st);
-        }
+        if (aio) s.DrawAio(c, st); else s.DrawGpu(c, st);
         c.Restore();
     }
 }

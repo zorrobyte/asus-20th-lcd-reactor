@@ -36,6 +36,8 @@ public sealed class FrameStats : IDisposable
 
     public FrameStats()
     {
+        // ROG20_DEMO: no PresentMon (a second one would stop the real engine's trace session).
+        if (EngineHost.DemoMode != null) return;
         _exe = FindPresentMon();
         if (_exe == null)
         {
@@ -112,6 +114,7 @@ public sealed class FrameStats : IDisposable
     /// <summary>Returns stats for the foreground game, or null when no game is running.</summary>
     public GameFrames? Current()
     {
+        if (EngineHost.DemoMode == "game") return DemoData.Game(_clock.Elapsed.TotalSeconds);
         if (_exe == null) return null;
         if (_pm == null || _pm.HasExited)
         {

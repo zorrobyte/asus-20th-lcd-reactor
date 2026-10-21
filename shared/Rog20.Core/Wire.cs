@@ -13,7 +13,7 @@ public sealed class ScreenUpdate
     /// <summary>PC time in seconds; the screen uses the interval between updates to extrapolate phases.</summary>
     public double T;
 
-    /// <summary>monitor, theme, game or black.</summary>
+    /// <summary>A <see cref="SceneRegistry"/> id or alias: monitor, theme, game, black, ...</summary>
     public string Scene = "monitor";
 
     /// <summary>Raw sensor reading; the screen smooths it and keeps its own history, as the PC does.</summary>

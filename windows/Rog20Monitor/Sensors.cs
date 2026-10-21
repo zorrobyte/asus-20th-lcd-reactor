@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LibreHardwareMonitor.Hardware;
 
 namespace Rog20Monitor;
@@ -33,10 +34,17 @@ public sealed class Sensors : IDisposable
     private DateTime _lastDimms = DateTime.MinValue;
     private float _dimmMax = float.NaN;
 
-    public Sensors() => _pc.Open();
+    // ROG20_DEMO: synthetic readings; LibreHardwareMonitor and its driver are never opened.
+    private readonly Stopwatch? _demo = EngineHost.DemoMode != null ? Stopwatch.StartNew() : null;
+
+    public Sensors()
+    {
+        if (_demo == null) _pc.Open();
+    }
 
     public Snapshot Read()
     {
+        if (_demo != null) return DemoData.Snapshot(_demo.Elapsed.TotalSeconds);
         var s = new Snapshot();
         bool readStorage = DateTime.UtcNow - _lastStorage >= StorageInterval;
         if (readStorage)
@@ -146,5 +154,8 @@ public sealed class Sensors : IDisposable
 
     private static float Nz(float v) => float.IsNaN(v) ? 0 : v;
 
-    public void Dispose() => _pc.Close();
+    public void Dispose()
+    {
+        if (_demo == null) _pc.Close();
+    }
 }

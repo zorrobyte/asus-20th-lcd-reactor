@@ -14,7 +14,6 @@ namespace Rog20Monitor;
 /// </summary>
 public sealed class ScreenPower : IDisposable
 {
-    private readonly TimeSpan _offAfter;
     private readonly Func<bool> _busy;
     private readonly Action<int?> _setBrightness; // null = current daylight level
     private readonly Timer _idleTimer;
@@ -24,9 +23,12 @@ public sealed class ScreenPower : IDisposable
     /// <summary>False while the PC is locked or asleep, or the screens are dark for idleness.</summary>
     public bool Active { get { lock (_gate) return !_locked && !_idleOff; } }
 
+    /// <summary>Idle timeout; zero = never. Settable so a settings change applies without a restart.</summary>
+    public TimeSpan OffAfter { get; set; }
+
     public ScreenPower(TimeSpan offAfter, Func<bool> busy, Action<int?> setBrightness)
     {
-        _offAfter = offAfter;
+        OffAfter = offAfter;
         _busy = busy;
         _setBrightness = setBrightness;
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -48,9 +50,9 @@ public sealed class ScreenPower : IDisposable
 
     private void CheckIdle()
     {
-        if (_offAfter <= TimeSpan.Zero) return;
-        bool idle = IdleTime() >= _offAfter && !_busy();
-        Set(idleOff: idle, why: idle ? $"idle for {_offAfter.TotalMinutes:0} min" : "input again");
+        var offAfter = OffAfter;
+        bool idle = offAfter > TimeSpan.Zero && IdleTime() >= offAfter && !_busy();
+        Set(idleOff: idle, why: idle ? $"idle for {offAfter.TotalMinutes:0} min" : "input again");
     }
 
     /// <summary>Updates one reason for darkness and switches the screens when the overall state changes.</summary>

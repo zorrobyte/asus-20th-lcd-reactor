@@ -24,6 +24,9 @@ using SkiaSharp;
 //                                (full resolution, 60 fps); --apk PATH overrides the bundled APK
 //   Rog20Monitor --off-after MIN screens dark after MIN minutes without keyboard/mouse input (default 15,
 //                                0 = never); they also go dark while the PC is locked or asleep
+//   Rog20Monitor --settings PATH settings file written by Rog20Control (default %AppData%\Rog20Monitor\settings.json);
+//                                flags above that are given explicitly win over it
+//   Rog20Monitor --background    no console window; log to %LocalAppData%\Rog20Monitor\engine.log (scheduled task)
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
@@ -50,12 +53,21 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
     else if (args[i] == "--scale" && i + 1 < args.Length)
         scale = Math.Clamp(float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture), 0.25f, 1f);
+    else if (EngineHost.TakeArg(args, ref i)) { } // UI: --settings, --background
     else
     {
         Console.Error.WriteLine($"unknown or incomplete argument: {args[i]}");
         return 2;
     }
 }
+// UI: settings.json (written by Rog20Control, hot-reloaded; EngineHost.cs) supplies whatever the command line
+// doesn't set. Scale and native mode apply at the next start, everything else live.
+using var engine = new EngineHost(args, new EngineSettings
+{
+    BrightnessDay = brightDay, BrightnessNight = brightNight, OffAfterMinutes = offAfterMin, Fps = fps, Scale = scale, Native = native,
+}, idle);
+(brightDay, brightNight, offAfterMin, fps, scale, native) = (engine.Settings.BrightnessDay, engine.Settings.BrightnessNight,
+    engine.Settings.OffAfterMinutes, engine.Settings.Fps, engine.Settings.Scale, engine.Settings.Native);
 int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
 
 IFrameRenderer renderer = new CpuRenderer();
@@ -66,6 +78,7 @@ if (renderMode == "gpu")
     else Console.WriteLine($"GPU rendering unavailable ({why}); falling back to CPU raster");
 }
 Console.WriteLine($"renderer: {renderer.Description}");
+engine.Renderer = renderer.Description; // UI: status
 if (Jpeg.Init(jpegMode == "turbo") is string jpegWhy)
     Console.WriteLine($"libjpeg-turbo unavailable ({jpegWhy}); falling back to Skia's JPEG encoder");
 Console.WriteLine($"jpeg encoder: {Jpeg.Description}");
@@ -196,6 +209,7 @@ Console.WriteLine($"brightness: day {brightDay}, night {brightNight}; sunrise {s
 void SetBrightness(int? level = null)
 {
     int value = level ?? daylight.BrightnessAt(DateTime.Now);
+    engine.Brightness = value; // UI: status
     foreach (var screen in screens.Values) screen.SendCommand("brightness", $"{{\"value\":{value}}}");
 }
 
@@ -239,6 +253,21 @@ if (native && benchSecs == 0)
 }
 bool IsNative(string name) => links.TryGetValue(name, out var l) && l.Connected;
 
+// UI: status hooks, live settings changes and the control channel for Rog20Control (EngineHost.cs, ControlServer.cs).
+engine.Bench = benchSecs > 0;
+engine.ScreensOn = () => power is not { Active: false };
+engine.Screens = () => screens.Keys;
+engine.NativeScreens = () => links.Where(l => l.Value.Connected).Select(l => l.Key);
+engine.QuitRequested += cts.Cancel;
+engine.Changed += s =>
+{
+    daylight = new Daylight(s.BrightnessDay, s.BrightnessNight);
+    fps = s.Fps;
+    if (power != null) power.OffAfter = TimeSpan.FromMinutes(s.OffAfterMinutes);
+    if (power is not { Active: false }) SetBrightness();
+};
+engine.StartControl();
+
 var sensorLoop = Task.Run(async () =>
 {
     var timer = new Stopwatch();
@@ -256,20 +285,16 @@ var sensorLoop = Task.Run(async () =>
         Snapshot snap;
         using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
 
-        if (links.Count > 0)
+        if (links.Count > 0 || engine.HasClients) // UI: the control app previews from the same lines
         {
             // Encode before Push: Push smooths the snapshot in place, and the screens smooth it themselves.
             double t = pcClock.Elapsed.TotalSeconds;
             float rate = Panels.ReactorSpinRate(snap);
             spin += (float)(t - lastT) * rate;
             lastT = t;
-            var (dx, dy) = Scenes.PixelShift(DateTime.UtcNow.TimeOfDay.TotalSeconds);
-            string line = Wire.Encode(new ScreenUpdate
-            {
-                T = t, Scene = power is { Active: false } ? "black" : SceneNow(state), Now = snap, Game = game,
-                ShiftX = dx, ShiftY = dy, Spin = spin, SpinRate = rate,
-            });
-            foreach (var l in links.Values) l.Send(line);
+            // UI: one line per target (the GPU panel and the AIO pair can show different scenes); black while dark.
+            var lines = engine.PublishUpdates(t, snap, game, spin, rate);
+            foreach (var (name, l) in links) l.Send(lines[name.StartsWith("aio") ? "aio" : "gpu"]);
         }
         state.Push(snap);
 
@@ -300,7 +325,6 @@ return 0;
 
 Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] Jpeg)>> render) => Task.Run(async () =>
 {
-    var frameTime = TimeSpan.FromSeconds(1.0 / fps);
     var clock = Stopwatch.StartNew();
     var statsStart = clock.Elapsed;
     double renderMs = 0, sendMs = 0;
@@ -322,8 +346,10 @@ Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] J
             continue;
         }
         var start = clock.Elapsed;
+        var frameTime = TimeSpan.FromSeconds(1.0 / fps); // UI: fps can change with settings.json
         List<(string Name, byte[] Jpeg)> frames;
         using (Prof.Measure($"frame.{label} (total)")) frames = render();
+        engine.FrameDone(label); // UI: status fps
         var rendered = clock.Elapsed;
         Parallel.ForEach(frames, f =>
         {
@@ -343,20 +369,13 @@ Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] J
     }
 });
 
-// The scene for this moment: game when one is in the foreground, otherwise the idle choice
-// (cycle alternates monitor and theme every 30 s).
-string SceneNow(DashboardState st) => st.Game != null ? "game" : idle switch
-{
-    "theme" => "theme",
-    "cycle" => DateTime.Now.Second / 30 % 2 == 1 ? "theme" : "monitor",
-    _ => "monitor",
-};
-
+// UI: the scene for each target comes from EngineHost: an override from the control app, else game mode,
+// else the target's playlist (by default monitor and theme alternating every 30 s, as --idle cycle did).
 void DrawScene(SKCanvas c, DashboardState st, bool aio)
 {
     c.Scale(scale);
-    var (dx, dy) = Scenes.PixelShift(DateTime.UtcNow.TimeOfDay.TotalSeconds);
-    Scenes.Draw(c, st, aio, SceneNow(st), dx, dy);
+    var (dx, dy) = engine.Shift();
+    Scenes.Draw(c, st, aio, engine.SceneFor(aio ? "aio" : "gpu", st.Game), dx, dy);
 }
 
 // Layouts are authored at 2240x1080 and drawn scaled onto a frameW x frameH surface.
