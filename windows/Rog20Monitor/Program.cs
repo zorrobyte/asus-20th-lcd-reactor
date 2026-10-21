@@ -11,11 +11,12 @@ using SkiaSharp;
 //                                decode each JPEG on-device, so smaller frames display at higher rates.
 //   Rog20Monitor --bench SECS    run sensors and both render loops for SECS seconds without opening
 //                                any screen, then print per-component CPU time
-//   Rog20Monitor --render R      cpu (Skia raster) or gpu (Skia Direct3D 12 on the AMD Radeon iGPU only;
-//                                falls back to cpu if that adapter or context is unavailable)
+//   Rog20Monitor --jpeg E        turbo (libjpeg-turbo, default; falls back to skia if missing) or skia
+//   Rog20Monitor --render R      gpu (default: Skia Direct3D 12 on the AMD Radeon iGPU only;
+//                                falls back to cpu if that adapter or context is unavailable) or cpu
 
 string? previewDir = null;
-string renderMode = "cpu";
+string renderMode = "gpu", jpegMode = "turbo";
 int fps = 10, pollMs = 250, benchSecs = 0;
 float scale = 1f;
 for (int i = 0; i < args.Length; i++)
@@ -23,7 +24,8 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
     else if (args[i] == "--render" && i + 1 < args.Length && args[i + 1] is "gpu" or "cpu") renderMode = args[++i];
-    else if (args[i] == "--fps"&& i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
+    else if (args[i] == "--jpeg" && i + 1 < args.Length && args[i + 1] is "turbo" or "skia") jpegMode = args[++i];
+    else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
     else if (args[i] == "--scale" && i + 1 < args.Length)
         scale = Math.Clamp(float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture), 0.25f, 1f);
@@ -43,6 +45,9 @@ if (renderMode == "gpu")
     else Console.WriteLine($"GPU rendering unavailable ({why}); falling back to CPU raster");
 }
 Console.WriteLine($"renderer: {renderer.Description}");
+if (Jpeg.Init(jpegMode == "turbo") is string jpegWhy)
+    Console.WriteLine($"libjpeg-turbo unavailable ({jpegWhy}); falling back to Skia's JPEG encoder");
+Console.WriteLine($"jpeg encoder: {Jpeg.Description}");
 using var rendererScope = renderer;
 
 using var sensors = new Sensors();
@@ -219,11 +224,7 @@ List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
     return [("aio-top", top!), ("aio-bottom", bottom!)];
 }
 
-static byte[] Encode(SKPixmap pixels)
-{
-    using var data = pixels.Encode(SKEncodedImageFormat.Jpeg, 88);
-    return data.ToArray();
-}
+static byte[] Encode(SKPixmap pixels) => Jpeg.Encode(pixels);
 // GPU panel = 0B05:1E5A; AIO screens = 0B05:1E2C, told apart by product string
 // ("HID Interface USB2" is the top screen, "USB1" the bottom one).
 static Dictionary<string, AsusScreen> DiscoverScreens()
