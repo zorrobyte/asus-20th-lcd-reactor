@@ -81,7 +81,10 @@ var sensorLoop = Task.Run(async () =>
     while (!cts.IsCancellationRequested)
     {
         timer.Restart();
-        state.Game = frameStats.Current();
+        var game = frameStats.Current();
+        if ((game == null) != (state.Game == null))
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (game == null ? "game mode off" : $"game mode: {game.Name}"));
+        state.Game = game;
         state.Push(sensors.Read());
         totalMs += timer.Elapsed.TotalMilliseconds;
         if (++reads == 40)

@@ -28,23 +28,47 @@ public sealed class FrameStats : IDisposable
         "NVIDIA App.exe", "NVIDIA Overlay.exe", "ApplicationFrameHost.exe", "SystemSettings.exe",
     };
 
-    private readonly Process? _pm;
+    private readonly string? _exe;
+    private Process? _pm;
+    private DateTime _lastStart = DateTime.MinValue;
     private readonly Stopwatch _clock = Stopwatch.StartNew(); // timestamps frames as they arrive
     private readonly object _lock = new();
     private readonly Dictionary<int, List<(double Time, float FrameMs, float LatencyMs, float GpuBusyMs)>> _frames = [];
     private readonly Dictionary<int, string> _names = [];
+    // Hysteresis: entering game mode needs a steady presenter in the foreground; leaving it needs the
+    // game to lose focus or stop presenting for a few seconds, so fps dips and alt-tabs don't flicker.
+    private const int EnterFramesPerSecond = 20;
+    private const double LeaveAfterSeconds = 3;
     private int _gamePid = -1;
+    private double _gameLastActive;
     private DateTime _gameSince = DateTime.Now;
+    private GameFrames? _last;
 
     public FrameStats()
     {
-        string? exe = FindPresentMon();
-        if (exe == null)
+        _exe = FindPresentMon();
+        if (_exe == null)
         {
             Console.Error.WriteLine("PresentMon not found; game mode disabled (winget install Intel.PresentMon.Console)");
             return;
         }
-        _pm = Process.Start(new ProcessStartInfo(exe,
+        KillOrphans();
+        Start();
+    }
+
+    /// <summary>A force-killed monitor leaves its PresentMon child running and holding our session.</summary>
+    private static void KillOrphans()
+    {
+        foreach (var p in Process.GetProcessesByName("presentmon").Concat(Process.GetProcessesByName("PresentMon-2.6.0-x64")))
+        {
+            try { p.Kill(); } catch { }
+        }
+    }
+
+    private void Start()
+    {
+        _lastStart = DateTime.UtcNow;
+        var pm = Process.Start(new ProcessStartInfo(_exe!,
             $"--output_stdout --no_console_stats --v2_metrics --stop_existing_session --session_name {Session}")
         {
             RedirectStandardOutput = true,
@@ -52,23 +76,26 @@ public sealed class FrameStats : IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         });
-        if (_pm == null) return;
-        try { _pm.PriorityClass = ProcessPriorityClass.High; } catch { } // keeps up with ETW under full load
-        _pm.ErrorDataReceived += (_, _) => { };
-        _pm.BeginErrorReadLine();
-        new Thread(ReadLoop) { IsBackground = true, Name = "presentmon" }.Start();
+        if (pm == null) return;
+        try { pm.PriorityClass = ProcessPriorityClass.High; } catch { } // keeps up with ETW under full load
+        pm.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Console.Error.WriteLine($"[presentmon] {e.Data}"); };
+        pm.EnableRaisingEvents = true;
+        pm.Exited += (_, _) => Console.Error.WriteLine($"[presentmon] exited with code {pm.ExitCode}");
+        pm.BeginErrorReadLine();
+        _pm = pm;
+        new Thread(() => ReadLoop(pm)) { IsBackground = true, Name = "presentmon" }.Start();
     }
 
-    private void ReadLoop()
+    private void ReadLoop(Process pm)
     {
-        string? header = _pm!.StandardOutput.ReadLine();
+        string? header = pm.StandardOutput.ReadLine();
         if (header == null) return;
         var cols = header.Split(',');
         int iApp = Array.IndexOf(cols, "Application"), iPid = Array.IndexOf(cols, "ProcessID"),
             iFt = Array.IndexOf(cols, "FrameTime"), iLat = Array.IndexOf(cols, "DisplayLatency"),
             iGpu = Array.IndexOf(cols, "GPUBusy");
         string? line;
-        while ((line = _pm.StandardOutput.ReadLine()) != null)
+        while ((line = pm.StandardOutput.ReadLine()) != null)
         {
             var f = line.Split(',');
             if (f.Length < cols.Length || !int.TryParse(f[iPid], out int pid)) continue;
@@ -95,24 +122,49 @@ public sealed class FrameStats : IDisposable
     /// <summary>Returns stats for the foreground game, or null when no game is running.</summary>
     public GameFrames? Current()
     {
-        if (_pm == null || _pm.HasExited) return null;
+        if (_exe == null) return null;
+        if (_pm == null || _pm.HasExited)
+        {
+            if (DateTime.UtcNow - _lastStart > TimeSpan.FromSeconds(10))
+            {
+                Console.Error.WriteLine("[presentmon] restarting");
+                Start();
+            }
+            return null;
+        }
         int fg = ForegroundPid();
+        double now = _clock.Elapsed.TotalSeconds;
         lock (_lock)
         {
-            if (!_frames.TryGetValue(fg, out var list) || list.Count < 2 || NotGames.Contains(_names[fg])) return null;
-            double now = _clock.Elapsed.TotalSeconds;
-            var lastSec = list.Where(x => x.Time > now - 1.0).ToList();
-            // A process that stopped presenting, or presents slowly, is not a game.
-            if (lastSec.Count < 30) return null;
+            int RecentFrames(int pid) => _frames.TryGetValue(pid, out var l) ? l.Count(x => x.Time > now - 1.0) : 0;
 
-            if (fg != _gamePid) { _gamePid = fg; _gameSince = DateTime.Now; }
+            bool fgIsCandidate = _names.TryGetValue(fg, out var fgName) && !NotGames.Contains(fgName)
+                                 && RecentFrames(fg) >= EnterFramesPerSecond;
+            if (fgIsCandidate)
+            {
+                if (fg != _gamePid) { _gamePid = fg; _gameSince = DateTime.Now; }
+                _gameLastActive = now;
+            }
+            else if (_gamePid != -1 && fg == _gamePid && RecentFrames(_gamePid) > 0)
+                _gameLastActive = now; // still focused and presenting, just slowly
+            if (_gamePid == -1 || now - _gameLastActive > LeaveAfterSeconds)
+            {
+                _gamePid = -1;
+                _last = null;
+                return null;
+            }
+            // Inside the grace period (dip, loading screen, brief alt-tab): keep showing the last stats.
+            var list = _frames.GetValueOrDefault(_gamePid);
+            var lastSec = list?.Where(x => x.Time > now - 1.0).ToList() ?? [];
+            if (lastSec.Count < 2) return _last;
+
             var times = lastSec.Select(x => x.FrameMs).OrderBy(x => x).ToList();
             float worst = times[(int)(times.Count * 0.99f)];
             float avgFt = times.Average();
-            var recent = list.Skip(Math.Max(0, list.Count - 240)).ToList();
-            return new GameFrames
+            var recent = list!.Skip(Math.Max(0, list!.Count - 240)).ToList();
+            return _last = new GameFrames
             {
-                Name = SplitWords(Path.GetFileNameWithoutExtension(_names[fg])),
+                Name = SplitWords(Path.GetFileNameWithoutExtension(_names[_gamePid])),
                 Fps = 1000f / avgFt,
                 Low1 = 1000f / worst,
                 FrameTimeMs = avgFt,
