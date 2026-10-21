@@ -29,6 +29,11 @@ using SkiaSharp;
 //   Rog20Monitor --settings PATH settings file written by Rog20Control (default %AppData%\Rog20Monitor\settings.json);
 //                                flags above that are given explicitly win over it
 //   Rog20Monitor --background    no console window; log to %LocalAppData%\Rog20Monitor\engine.log (scheduled task)
+//   Rog20Monitor --quit          ask the running engine to exit cleanly and wait for it. Use this instead of
+//                                killing it: a kill mid-frame leaves a screen holding half a JPEG, which has
+//                                wedged an AIO screen until its USB cable was replugged.
+
+if (args.Contains("--quit")) return QuitRunningEngine();
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
@@ -517,4 +522,27 @@ static Dictionary<string, AsusScreen> DiscoverScreens()
         if (name != null && !found.ContainsKey(name)) found[name] = new AsusScreen(name, serial);
     }
     return found;
+}
+
+// --quit: the same "quit" message Rog20Control sends. The engine finishes the frame it's on, closes the screens
+// and exits. Returns 0 once no engine is running.
+static int QuitRunningEngine()
+{
+    var running = Process.GetProcessesByName("Rog20Monitor").Where(p => p.Id != Environment.ProcessId).ToArray();
+    if (running.Length == 0) { Console.WriteLine("no engine running"); return 0; }
+    try
+    {
+        using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", ControlProtocol.PipeName, System.IO.Pipes.PipeDirection.InOut);
+        pipe.Connect(3000);
+        using var writer = new StreamWriter(pipe, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+        writer.WriteLine(ControlProtocol.Encode(new ControlMessage { Type = "quit" }));
+    }
+    catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"couldn't reach the engine's control channel: {e.Message}");
+        return 1;
+    }
+    bool exited = running.All(p => p.WaitForExit(15_000));
+    Console.WriteLine(exited ? "engine exited" : "engine still running after 15 s");
+    return exited ? 0 : 1;
 }

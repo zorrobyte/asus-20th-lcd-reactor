@@ -181,6 +181,7 @@ corrupting the picture.
 | `--send SCREEN CMD JSON` | | Send one command to one screen (`gpu`, `aio-top`, `aio-bottom`) and exit |
 | `--settings PATH` | `%AppData%\Rog20Monitor\settings.json` | Settings written by the control app; flags above that you pass explicitly win over it |
 | `--background` | | No console window; log to `%LocalAppData%\Rog20Monitor\engine.log` (what the scheduled task uses) |
+| `--quit` | | Ask the running engine to exit cleanly and wait for it. Use this instead of killing it: a kill mid-frame can wedge an AIO screen until its USB cable is replugged |
 
 For tests, `ROG20_NO_HID=1` hides every screen and `ROG20_DEMO=1` (or `game`) replaces the sensors and
 PresentMon with synthetic readings; `--bench SECS` with both runs the whole engine, control channel included,

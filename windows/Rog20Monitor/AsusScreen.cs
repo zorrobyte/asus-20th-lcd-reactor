@@ -31,6 +31,11 @@ public sealed class AsusScreen : IDisposable
     private HidStream? _stream;
     private byte _counter;
     private int _seq = 1;
+    // Failed writes back off (0.5 s doubling to 30 s) instead of reopening every frame: a screen that times out
+    // is usually wedged, and a reopen-and-timeout loop every 2 s only adds load to the USB link it shares.
+    private int _failures;
+    private DateTime _retryAt = DateTime.MinValue;
+    private bool? _onUsb; // last seen state, so "gone from USB" / "back on USB" are logged once each
 
     public string Name { get; }
 
@@ -79,14 +84,27 @@ public sealed class AsusScreen : IDisposable
                 _stream!.Write(report);
             }
             _counter++;
+            if (_failures > 0) Console.WriteLine($"[{Name}] sending again after {_failures} failed write(s)");
+            _failures = 0;
             return true;
         }
         catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException)
         {
-            Console.Error.WriteLine($"[{Name}] write failed: {e.Message}");
-            Close();
+            Failed($"write failed: {e.Message}");
             return false;
         }
+    }
+
+    /// <summary>Closes the handle and schedules the next open attempt, backing off while failures repeat.</summary>
+    private void Failed(string why)
+    {
+        Close();
+        _failures++;
+        var delay = TimeSpan.FromSeconds(Math.Min(30, 0.5 * Math.Pow(2, Math.Min(_failures - 1, 6))));
+        _retryAt = DateTime.UtcNow + delay;
+        // Log the first few, then every 10th, so a wedged screen doesn't flood the log.
+        if (_failures <= 3 || _failures % 10 == 0)
+            Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} [{Name}] {why} ({_failures} in a row; retrying in {delay.TotalSeconds:0.#} s)");
     }
 
     /// <summary>
@@ -142,8 +160,7 @@ public sealed class AsusScreen : IDisposable
         }
         catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException)
         {
-            Console.Error.WriteLine($"[{Name}] command {cmd} failed: {e.Message}");
-            Close();
+            Failed($"command {cmd} failed: {e.Message}");
             return false;
         }
     }
@@ -152,12 +169,22 @@ public sealed class AsusScreen : IDisposable
 
     private bool TryOpen()
     {
-        if (HidDisabled) return false;
+        if (HidDisabled || DateTime.UtcNow < _retryAt) return false;
         var dev = Enumerate().FirstOrDefault(d => SafeSerial(d) == _serial);
-        if (dev == null || !dev.TryOpen(out var stream)) return false;
+        if (dev == null)
+        {
+            // Not enumerated at all: the screen dropped off USB (crashed, rebooting, or wedged until replugged).
+            if (_onUsb != false) Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} [{Name}] not on USB ({_serial}); waiting for it to come back");
+            _onUsb = false;
+            _retryAt = DateTime.UtcNow + TimeSpan.FromSeconds(2); // enumerating every frame is wasted work
+            return false;
+        }
+        if (_onUsb == false) Console.WriteLine($"{DateTime.Now:HH:mm:ss} [{Name}] back on USB");
+        _onUsb = true;
+        if (!dev.TryOpen(out var stream)) { Failed("open failed"); return false; }
         stream.WriteTimeout = 2000;
         _stream = stream;
-        Console.WriteLine($"[{Name}] connected ({_serial})");
+        Console.WriteLine($"{DateTime.Now:HH:mm:ss} [{Name}] connected ({_serial})");
         return true;
     }
 
