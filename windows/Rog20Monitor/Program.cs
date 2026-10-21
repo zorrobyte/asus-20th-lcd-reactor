@@ -13,13 +13,25 @@ using SkiaSharp;
 //   Rog20Monitor --idle MODE     what to show when no game is running: monitor (default), theme
 //                                (animated reactor/warp scenes) or cycle (alternate every 30 s)
 
+//   Rog20Monitor --brightness-day N / --brightness-night N   screen brightness 0-100 (default 100 / 30)
+//   Rog20Monitor --location LAT,LON   compute sunrise/sunset for the daylight fade (default 07:00 / 19:00)
+
 string? previewDir = null;
-int fps = 10, pollMs = 250;
+int fps = 10, pollMs = 250, brightDay = 100, brightNight = 30;
 float scale = 1f;
 string idle = "monitor";
+(double, double)? location = null;
+var inv = System.Globalization.CultureInfo.InvariantCulture;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--idle" && i + 1 < args.Length) idle = args[++i].ToLowerInvariant();
+    else if (args[i] == "--brightness-day" && i + 1 < args.Length) brightDay = Math.Clamp(int.Parse(args[++i]), 0, 100);
+    else if (args[i] == "--brightness-night" && i + 1 < args.Length) brightNight = Math.Clamp(int.Parse(args[++i]), 0, 100);
+    else if (args[i] == "--location" && i + 1 < args.Length)
+    {
+        var ll = args[++i].Split(',');
+        location = (double.Parse(ll[0], inv), double.Parse(ll[1], inv));
+    }
     if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
     else if (args[i] == "--poll" && i + 1 < args.Length) pollMs = Math.Clamp(int.Parse(args[++i]), 100, 5000);
@@ -105,6 +117,23 @@ var sensorLoop = Task.Run(async () =>
 });
 
 Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
+
+// Brightness follows daylight. Re-sent every minute so a screen that reconnected or rebooted picks it up.
+var daylight = new Daylight(brightDay, brightNight, location);
+var (sunrise, sunset) = daylight.SunTimes(DateTime.Today);
+Console.WriteLine($"brightness: day {brightDay}, night {brightNight}; sunrise {sunrise:HH:mm}, sunset {sunset:HH:mm}");
+var brightnessLoop = Task.Run(async () =>
+{
+    int last = -1;
+    while (!cts.IsCancellationRequested)
+    {
+        int level = daylight.BrightnessAt(DateTime.Now);
+        if (level != last) Console.WriteLine($"{DateTime.Now:HH:mm:ss} brightness {level}");
+        last = level;
+        foreach (var screen in screens.Values) screen.SendCommand("brightness", $"{{\"value\":{level}}}");
+        await Task.Delay(TimeSpan.FromMinutes(1), cts.Token).ContinueWith(_ => { });
+    }
+});
 
 // The GPU panel and the AIO pair run independent render/send loops so their work overlaps.
 var loops = new[]

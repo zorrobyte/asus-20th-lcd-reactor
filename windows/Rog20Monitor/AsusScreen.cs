@@ -27,8 +27,10 @@ public sealed class AsusScreen : IDisposable
     private const int ChunkSize = ReportSize - HeaderSize;
 
     private readonly string _serial;
+    private readonly object _writeLock = new(); // image chunks and commands must not interleave mid-frame
     private HidStream? _stream;
     private byte _counter;
+    private int _seq = 1;
 
     public string Name { get; }
 
@@ -44,6 +46,11 @@ public sealed class AsusScreen : IDisposable
 
     /// <summary>Sends one JPEG frame. Returns false if the screen is unavailable; reopens on the next call.</summary>
     public bool Send(ReadOnlySpan<byte> jpeg)
+    {
+        lock (_writeLock) return SendLocked(jpeg);
+    }
+
+    private bool SendLocked(ReadOnlySpan<byte> jpeg)
     {
         if (_stream == null && !TryOpen()) return false;
 
@@ -73,6 +80,54 @@ public sealed class AsusScreen : IDisposable
             Console.Error.WriteLine($"[{Name}] write failed: {e.Message}");
             Close();
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Sends a command such as ("brightness", "{\"value\":40}"). The frame is
+    /// <c>5A | len(2) | escaped(payload) | escaped(checksum) | 5A</c>, zero-padded to one report, where
+    /// len = payload + 5, checksum = (len bytes + payload bytes) &amp; 0xFF, and 5A/5B are escaped as
+    /// 5B 01 / 5B 02. The payload is an HTTP-like "POST &lt;cmd&gt; 1" request. Replies are not awaited.
+    /// </summary>
+    public bool SendCommand(string cmd, string json)
+    {
+        lock (_writeLock)
+        {
+            if (_stream == null && !TryOpen()) return false;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            byte[] payload = System.Text.Encoding.ASCII.GetBytes(
+                $"POST {cmd} 1\r\nSeqNumber={_seq++}\r\nDate={now}\r\nContentType=json\r\nContentLength={json.Length}\r\n\r\n{json}");
+
+            int len = payload.Length + 5;
+            byte lenHi = (byte)(len >> 8), lenLo = (byte)len;
+            int sum = lenHi + lenLo;
+            foreach (var b in payload) sum += b;
+
+            var frame = new List<byte> { 0x5A, lenHi, lenLo };
+            foreach (var b in payload.Append((byte)sum)) AppendEscaped(frame, b);
+            frame.Add(0x5A);
+            if (frame.Count > ReportSize) throw new ArgumentException("command does not fit in one report");
+
+            var report = new byte[ReportSize + 1]; // [0] = HID report ID 0
+            frame.CopyTo(report, 1);
+            try
+            {
+                _stream!.Write(report);
+                return true;
+            }
+            catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException)
+            {
+                Console.Error.WriteLine($"[{Name}] command {cmd} failed: {e.Message}");
+                Close();
+                return false;
+            }
+        }
+
+        static void AppendEscaped(List<byte> frame, byte b)
+        {
+            if (b == 0x5A) { frame.Add(0x5B); frame.Add(0x01); }
+            else if (b == 0x5B) { frame.Add(0x5B); frame.Add(0x02); }
+            else frame.Add(b);
         }
     }
 
