@@ -62,7 +62,7 @@ public sealed class AppModel : Observable
         _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => Tick(), Dispatcher.CurrentDispatcher);
         _save = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => SaveNow(), Dispatcher.CurrentDispatcher);
         _save.Stop();
-        _engineAtLogon = Launcher.TaskExists();
+        _engineAtLogon = Launcher.TaskEnabled();
         _appAtLogon = Launcher.AppAutostart;
     }
 
@@ -364,7 +364,7 @@ public sealed class AppModel : Observable
             else why = Launcher.UnregisterTask();
             if (why != null && why != "cancelled")
                 MessageBox.Show($"Couldn't change the scheduled task: {why}.", "Rog20 Control", MessageBoxButton.OK, MessageBoxImage.Warning);
-            _engineAtLogon = Launcher.TaskExists();
+            _engineAtLogon = Launcher.TaskEnabled();
             Raise(nameof(EngineAtLogon));
         }
     }

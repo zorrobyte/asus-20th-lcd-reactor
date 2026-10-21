@@ -36,14 +36,37 @@ public static class Launcher
         return candidates.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p));
     }
 
-    /// <summary>Starts the engine hidden: via its scheduled task if registered (no prompt), else with a UAC prompt.</summary>
+    /// <summary>
+    /// Starts the engine hidden: via its scheduled task if registered (no prompt), else with a UAC prompt.
+    /// A task that is disabled, points at another exe, or won't run is repaired (re-registered enabled, with
+    /// this exe) and run under a single UAC prompt; if even that fails, the engine is started directly.
+    /// </summary>
     /// <returns>null on success, else why not.</returns>
     public static string? StartEngine(string? enginePath)
     {
-        if (TaskExists())
-            return Run("schtasks.exe", $"/Run /TN \"{TaskName}\"") == 0 ? null : "the scheduled task would not start";
-        if (enginePath == null) return "Rog20Monitor.exe not found";
-        return Elevated(enginePath, "--background", Path.GetDirectoryName(enginePath), wait: false);
+        var task = QueryTask();
+        if (task != null && task.Enabled && (enginePath == null || SamePath(task.Command, enginePath))
+            && Run("schtasks.exe", $"/Run /TN \"{TaskName}\"") == 0)
+            return null;
+        if (enginePath == null)
+            return task == null ? "Rog20Monitor.exe not found" : "the scheduled task would not start and Rog20Monitor.exe was not found";
+        if (task == null) return Elevated(enginePath, "--background", Path.GetDirectoryName(enginePath), wait: false);
+        return RepairTaskAndRun(enginePath);
+    }
+
+    /// <summary>Re-registers the task (enabled, this exe) and runs it; falls back to starting the exe. One UAC prompt.</summary>
+    private static string? RepairTaskAndRun(string enginePath)
+    {
+        string xml = Path.Combine(Path.GetTempPath(), $"{TaskName}.task.xml");
+        File.WriteAllText(xml, TaskXml(enginePath), System.Text.Encoding.Unicode);
+        try
+        {
+            // cmd's start needs the empty title argument when the program path is quoted
+            string cmd = $"/c schtasks /Create /TN \"{TaskName}\" /XML \"{xml}\" /F && schtasks /Run /TN \"{TaskName}\""
+                         + $" || start \"\" /D \"{Path.GetDirectoryName(enginePath)}\" \"{enginePath}\" --background";
+            return Elevated("cmd.exe", cmd, null, wait: true);
+        }
+        finally { try { File.Delete(xml); } catch (IOException) { } }
     }
 
     /// <summary>Ends engine processes this app can't talk to (an older build); it runs elevated, so this asks via UAC.</summary>
@@ -57,6 +80,34 @@ public static class Launcher
 
     // ---------------------------------------------------------------- engine at logon (scheduled task)
     public static bool TaskExists() => Run("schtasks.exe", $"/Query /TN \"{TaskName}\"") == 0;
+
+    /// <summary>Registered and enabled (a disabled task doesn't run at logon or on demand).</summary>
+    public static bool TaskEnabled() => QueryTask()?.Enabled == true;
+
+    public sealed record TaskInfo(bool Enabled, string? Command);
+
+    /// <summary>The task's enabled flag and exe, from its XML; null if it isn't registered.</summary>
+    public static TaskInfo? QueryTask(string taskName = TaskName)
+    {
+        var (code, output) = RunCapture("schtasks.exe", $"/Query /TN \"{taskName}\" /XML");
+        if (code != 0) return null;
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Parse(output);
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+            var enabled = doc.Root?.Element(ns + "Settings")?.Element(ns + "Enabled")?.Value;
+            var command = doc.Root?.Element(ns + "Actions")?.Element(ns + "Exec")?.Element(ns + "Command")?.Value;
+            return new TaskInfo(!string.Equals(enabled, "false", StringComparison.OrdinalIgnoreCase), command?.Trim('"'));
+        }
+        catch (System.Xml.XmlException) { return new TaskInfo(true, null); }
+    }
+
+    private static bool SamePath(string? a, string b)
+    {
+        if (string.IsNullOrEmpty(a)) return true; // unknown: let /Run decide
+        try { return string.Equals(Path.GetFullPath(Environment.ExpandEnvironmentVariables(a)), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
 
     /// <summary>Registers the task (UAC prompt). Returns null on success, else why not.</summary>
     public static string? RegisterTask(string enginePath, string taskName = TaskName)
@@ -143,7 +194,9 @@ public static class Launcher
     }
 
     // ---------------------------------------------------------------- helpers
-    private static int Run(string exe, string args)
+    private static int Run(string exe, string args) => RunCapture(exe, args).Code;
+
+    private static (int Code, string Output) RunCapture(string exe, string args)
     {
         try
         {
@@ -151,11 +204,13 @@ public static class Launcher
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             })!;
-            p.StandardOutput.ReadToEnd();
-            p.WaitForExit(10_000);
-            return p.ExitCode;
+            var stderr = p.StandardError.ReadToEndAsync();
+            string output = p.StandardOutput.ReadToEnd();
+            if (!p.WaitForExit(10_000)) { try { p.Kill(); } catch (InvalidOperationException) { } return (-1, output); }
+            stderr.Wait();
+            return (p.ExitCode, output);
         }
-        catch (Win32Exception) { return -1; }
+        catch (Win32Exception) { return (-1, ""); }
     }
 
     /// <summary>Runs elevated (UAC prompt). Returns null on success, else why not.</summary>
