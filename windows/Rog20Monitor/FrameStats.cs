@@ -6,7 +6,9 @@ namespace Rog20Monitor;
 
 /// <summary>
 /// Streams PresentMon's CSV output (ETW-based, needs admin) and tracks the foreground process.
-/// A process counts as a game when it owns the foreground window and presents at >= 30 fps.
+/// A process counts as a game when it owns the foreground window, presents at >= 20 fps, and looks like a game
+/// (<see cref="LooksLikeGame"/>): frame rate alone also catches desktop apps that animate continuously, such as
+/// Fan Control.
 /// </summary>
 public sealed class FrameStats : IDisposable
 {
@@ -15,7 +17,7 @@ public sealed class FrameStats : IDisposable
     {
         "dwm.exe", "explorer.exe", "msedge.exe", "chrome.exe", "firefox.exe", "steamwebhelper.exe",
         "Discord.exe", "WindowsTerminal.exe", "ImageGlass.exe", "Taskmgr.exe", "Code.exe",
-        "NVIDIA App.exe", "NVIDIA Overlay.exe", "ApplicationFrameHost.exe", "SystemSettings.exe",
+        "NVIDIA App.exe", "NVIDIA Overlay.exe", "ApplicationFrameHost.exe", "SystemSettings.exe", "FanControl.exe",
     };
 
     private readonly string? _exe;
@@ -25,6 +27,17 @@ public sealed class FrameStats : IDisposable
     private readonly object _lock = new();
     private readonly Dictionary<int, List<(double Time, float FrameMs, float LatencyMs, float GpuBusyMs)>> _frames = [];
     private readonly Dictionary<int, string> _names = [];
+    private readonly Dictionary<int, string> _modes = []; // last PresentMode per process
+    private readonly Dictionary<int, string?> _paths = []; // exe path per process (null if unreadable)
+    private HashSet<string> _knownGames = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _knownGamesRead = DateTime.MinValue;
+
+    // Install folders of game stores and launchers.
+    private static readonly string[] GameFolders =
+    [
+        @"\steamapps\common\", @"\Epic Games\", @"\GOG Games\", @"\GOG Galaxy\Games\", @"\XboxGames\",
+        @"\EA Games\", @"\Ubisoft Game Launcher\games\", @"\Riot Games\", @"\Rockstar Games\", @"\Battle.net\",
+    ];
     // Hysteresis: entering game mode needs a steady presenter in the foreground; leaving it needs the
     // game to lose focus or stop presenting for a few seconds, so fps dips and alt-tabs don't flicker.
     private const int EnterFramesPerSecond = 20;
@@ -85,7 +98,7 @@ public sealed class FrameStats : IDisposable
         var cols = header.Split(',');
         int iApp = Array.IndexOf(cols, "Application"), iPid = Array.IndexOf(cols, "ProcessID"),
             iFt = Array.IndexOf(cols, "FrameTime"), iLat = Array.IndexOf(cols, "DisplayLatency"),
-            iGpu = Array.IndexOf(cols, "GPUBusy");
+            iGpu = Array.IndexOf(cols, "GPUBusy"), iMode = Array.IndexOf(cols, "PresentMode");
         string? line;
         while ((line = pm.StandardOutput.ReadLine()) != null)
         {
@@ -100,6 +113,7 @@ public sealed class FrameStats : IDisposable
                 list.Add((now, ft, Parse(f[iLat]), Parse(f[iGpu])));
                 if (list.Count > 4000) list.RemoveRange(0, 1000);
                 _names[pid] = f[iApp];
+                if (iMode >= 0) _modes[pid] = f[iMode];
             }
         }
     }
@@ -107,6 +121,46 @@ public sealed class FrameStats : IDisposable
     /// <summary>"CrimsonDesert" -> "Crimson Desert", "eldenring_x64" -> "eldenring x64".</summary>
     private static string SplitWords(string exe) =>
         System.Text.RegularExpressions.Regex.Replace(exe.Replace('_', ' ').Replace('-', ' '), "(?<=[a-z])(?=[A-Z])", " ");
+
+    /// <summary>
+    /// True if Windows already knows the exe as a game (Game Bar's list), it's installed in a game store's library,
+    /// or it owns the display: PresentMon's "Hardware: Independent Flip" / "Hardware: Legacy Flip", which
+    /// fullscreen and borderless games get. Not "Hardware Composed: ..." (an overlay plane, which windowed apps
+    /// such as Windows Terminal get too) or "Composed: ..." (desktop apps). Called under <see cref="_lock"/>.
+    /// </summary>
+    private bool LooksLikeGame(int pid)
+    {
+        if (_modes.TryGetValue(pid, out var mode) && mode.StartsWith("Hardware:", StringComparison.Ordinal))
+            return true;
+        if (!_paths.TryGetValue(pid, out var path))
+        {
+            try { using var p = Process.GetProcessById(pid); path = p.MainModule?.FileName; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { path = null; }
+            _paths[pid] = path;
+        }
+        if (path == null) return false;
+        if (GameFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase))) return true;
+        return KnownGames().Contains(path);
+    }
+
+    /// <summary>Exe paths Windows has recognised as games (HKCU\System\GameConfigStore), re-read every minute.</summary>
+    private HashSet<string> KnownGames()
+    {
+        if (DateTime.UtcNow - _knownGamesRead < TimeSpan.FromMinutes(1)) return _knownGames;
+        _knownGamesRead = DateTime.UtcNow;
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var children = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"System\GameConfigStore\Children");
+            foreach (var name in children?.GetSubKeyNames() ?? [])
+            {
+                using var child = children!.OpenSubKey(name);
+                if (child?.GetValue("MatchedExeFullPath") is string exe && exe.Length > 0) found.Add(exe);
+            }
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or IOException or UnauthorizedAccessException) { }
+        return _knownGames = found;
+    }
 
     private static float Parse(string s) =>
         float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : float.NaN;
@@ -132,7 +186,7 @@ public sealed class FrameStats : IDisposable
             int RecentFrames(int pid) => _frames.TryGetValue(pid, out var l) ? l.Count(x => x.Time > now - 1.0) : 0;
 
             bool fgIsCandidate = _names.TryGetValue(fg, out var fgName) && !NotGames.Contains(fgName)
-                                 && RecentFrames(fg) >= EnterFramesPerSecond;
+                                 && RecentFrames(fg) >= EnterFramesPerSecond && LooksLikeGame(fg);
             if (fgIsCandidate)
             {
                 if (fg != _gamePid) { _gamePid = fg; _gameSince = DateTime.Now; }
@@ -176,7 +230,8 @@ public sealed class FrameStats : IDisposable
         lock (_lock)
         {
             var rows = _frames.Select(kv => $"  pid {kv.Key} {_names.GetValueOrDefault(kv.Key)}: " +
-                                            $"{kv.Value.Count(x => x.Time > now - 1.0)} frames in last 1s, {kv.Value.Count} total");
+                                            $"{kv.Value.Count(x => x.Time > now - 1.0)} frames in last 1s, {kv.Value.Count} total, " +
+                                            $"{_modes.GetValueOrDefault(kv.Key)}, looks like a game: {LooksLikeGame(kv.Key)}");
             return $"presentmon running: {_pm is { HasExited: false }}, foreground pid {ForegroundPid()}\n" + string.Join("\n", rows);
         }
     }
@@ -191,6 +246,8 @@ public sealed class FrameStats : IDisposable
             {
                 _frames.Remove(pid);
                 _names.Remove(pid);
+                _modes.Remove(pid);
+                _paths.Remove(pid);
             }
         }
     }

@@ -196,7 +196,7 @@ as one 2240x2160 canvas and split, so artwork can cross the seam.
 | Path | What happens |
 |---|---|
 | Sensors | 4 reads/s for CPU, GPU, fans and memory; drive temperatures every 5 s; values smoothed so numbers don't jitter |
-| Game detection | The foreground process becomes "the game" once it presents at least 20 fps; it stays until it has been unfocused or idle for 3 s |
+| Game detection | The foreground process becomes "the game" once it presents at least 20 fps **and** looks like a game: Windows already lists it as one (Game Bar's `HKCU\System\GameConfigStore`), it's installed in a game store's library (Steam, Epic, GOG, Xbox, EA, Ubisoft, ...), or it owns the display (PresentMon `Hardware: Independent/Legacy Flip`, i.e. fullscreen or borderless). That keeps continuously animating desktop apps such as Fan Control out. It stays the game until it has been unfocused or idle for 3 s |
 | OLED care | Every frame is offset along a slow ±14 px Lissajous path; locked, asleep or idle means black frames plus brightness 0 |
 | Rendering | Skia on Direct3D 12, restricted to the AMD adapter (vendor `0x1002`), with CPU fallback |
 
