@@ -13,8 +13,10 @@ GPU you're not using, and streams them to all three screens over USB.
 </p>
 <p align="center"><sub>The system monitor with live readings. Top: the Astral RTX 5090 panel. Bottom: the Ryujin AIO's two screens, top above bottom.</sub></p>
 
-- **Three scenes.** A practical system monitor (above), an animated instrument-dial / warp theme, and a
-  **game mode** that switches in automatically when a game is in the foreground.
+- **A gallery of scenes.** A practical system monitor (above), a **game mode** that switches in
+  automatically when a game is in the foreground, and a [dozen more](#scene-gallery): thermals, power flow,
+  network, a CPU-thread heat map, a living cooling loop, a GT instrument cluster, an oscilloscope, an aurora,
+  a radar, and 3D scenes rendered in Godot on the integrated GPU. Playlists rotate them per screen.
 - **Driven by your hardware.** CPU, GPU, fans, pump, memory, drives and network through
   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (via the
   [PawnIO](https://github.com/namazso/PawnIO) driver), plus frame timing from Intel's
@@ -49,6 +51,25 @@ first, the way it sits on the pump.
   bezel, one fine radial bar per CPU thread that grows with its load, and a temperature arc that turns red
   when the CPU runs hot. The gap between the screens becomes the dial's divider, with CPU temperature above
   it and package power below it. The 5090 gets gold warp streaks whose speed follows GPU load.
+
+## Scene gallery
+
+Every scene draws both targets: the 5090 panel (left) and the AIO pair, top screen above bottom (right).
+Animated at the half resolution the screens are fed; rendered with synthetic sensor data by
+[`docs/make-scene-gifs.ps1`](docs/make-scene-gifs.ps1). Pick them in the control app's gallery or playlists.
+
+| Scene | Astral RTX 5090 panel | Ryujin 360 AIO |
+|---|---|---|
+| **Thermals**: every temperature as a thermometer, the one closest to its limit highlighted, 2-minute peaks | <img src="docs/scenes/thermals-gpu.gif" width="360"> | <img src="docs/scenes/thermals-aio.gif" width="230"> |
+| **Power**: watts flowing from the PSU into CPU and GPU, total draw, session energy | <img src="docs/scenes/power-gpu.gif" width="360"> | <img src="docs/scenes/power-aio.gif" width="230"> |
+| **Network**: download above, upload below the seam, 2 minutes, auto-scaled | <img src="docs/scenes/network-gpu.gif" width="360"> | <img src="docs/scenes/network-aio.gif" width="230"> |
+| **Threads**: all 32 CPU threads as a scrolling heat map, CCD by CCD | <img src="docs/scenes/threads-gpu.gif" width="360"> | <img src="docs/scenes/threads-aio.gif" width="230"> |
+| **Cooling**: pump and fans spinning at their real relative speeds, coolant colour by temperature, a "keeping up?" verdict | <img src="docs/scenes/cooling-gpu.gif" width="360"> | <img src="docs/scenes/cooling-aio.gif" width="230"> |
+| **Cluster**: a GT instrument cluster with eased needles and an ignition sweep | <img src="docs/scenes/cluster-gpu.gif" width="360"> | <img src="docs/scenes/cluster-aio.gif" width="230"> |
+| **Scope**: a four-channel oscilloscope with a sweeping beam and a CPU-vs-GPU XY plot | <img src="docs/scenes/scope-gpu.gif" width="360"> | <img src="docs/scenes/scope-aio.gif" width="230"> |
+| **Glance**: just the numbers that matter, readable across the room, almost no lit pixels | <img src="docs/scenes/glance-gpu.gif" width="360"> | <img src="docs/scenes/glance-aio.gif" width="230"> |
+| **Aurora**: curtains of light whose motion follows load and colour follows temperature | <img src="docs/scenes/aurora-gpu.gif" width="360"> | <img src="docs/scenes/aurora-aio.gif" width="230"> |
+| **Radar**: every component as a contact; distance from the centre is how stressed it is | <img src="docs/scenes/radar-gpu.gif" width="360"> | <img src="docs/scenes/radar-aio.gif" width="230"> |
 
 ## Hardware
 
@@ -172,6 +193,20 @@ A scene is one class in `shared/Rog20.Core` (see [`Scenes/ClockScene.cs`](shared
    Use the `Gfx` palette and helpers and keep text at 44 px or larger.
 2. Build. `SceneRegistry` finds the class by reflection: the engine can play it (`settings.json`, "Show now"),
    the screen app can draw it, and the control app lists it in the gallery and the playlist editor.
+3. Preview it without any screens (synthetic sensors, no admin):
+   `ROG20_DEMO=1 ROG20_NO_HID=1 Rog20Monitor --preview-scene <id> <dir>` writes full-resolution PNGs of both
+   targets at 0, 1 and 2.5 s; add `--preview-anim 5` for a frame sequence, or run
+   `docs\make-scene-gifs.ps1 <id>` for the README's PNG and GIF.
+
+#### Godot scenes (3D on the iGPU)
+
+A scene can also be a [Godot](https://godotengine.org) 4 project: copy `godot/_template` to `godot/<name>`,
+write `build(size)` and `update(delta, readings)` in its `scene.gd`, and add a three-line `GodotScene`
+subclass naming the folder. The engine (`GodotHost.cs`) runs the project only while its scene is on screen,
+on the Radeon iGPU only (the template refuses any other adapter), at the streamed resolution; it sends the
+readings as JSON lines and gets JPEG frames back over a localhost socket. `--preview-scene` works for Godot
+scenes too (set `ROG20_GODOT_PROJECTS` to the `godot` folder when the engine is built elsewhere), and the
+template has an offline mode: `-- --size=1120x1080 --png=<dir> --frames=4`.
 
 ## How it works
 

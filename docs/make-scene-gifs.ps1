@@ -22,10 +22,11 @@ foreach ($id in $Ids) {
     & "$build\Rog20Monitor.exe" --preview-scene $id $dir --preview-anim $Seconds | Select-Object -Last 1
     foreach ($target in 'gpu', 'aio') {
         Copy-Item (Join-Path $dir "$id-$target-2.5s.png") (Join-Path $out "$id-$target.png")
-        # Two-pass palette for clean gradients; 12 fps; half-res frames scaled to 60% to keep the GIFs small.
+        # Two-pass palette for clean gradients; 12 fps; half-res frames scaled down to keep the GIFs small
+        # (busy scenes like the thread heat map change every pixel every frame).
         $frames = Join-Path $dir "$id-$target\%04d.png"
         $gif = Join-Path $out "$id-$target.gif"
-        & ffmpeg -v error -y -framerate 12 -i $frames -vf "scale=iw*0.6:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a" -loop 0 $gif
+        & ffmpeg -v error -y -framerate 12 -i $frames -vf "scale=iw*0.5:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" -loop 0 $gif
         "{0,-28} {1,7:N0} KB" -f (Split-Path $gif -Leaf), ((Get-Item $gif).Length / 1KB)
     }
 }
