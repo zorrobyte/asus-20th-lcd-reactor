@@ -54,22 +54,52 @@ first, the way it sits on the pump.
 
 ## Scene gallery
 
-Every scene draws both targets: the 5090 panel (left) and the AIO pair, top screen above bottom (right).
-Animated at the half resolution the screens are fed; rendered with synthetic sensor data by
-[`docs/make-scene-gifs.ps1`](docs/make-scene-gifs.ps1). Pick them in the control app's gallery or playlists.
+Scenes are made for the hardware they sit on: the **ROG Astral RTX 5090** panel gets GPU scenes, the
+**Ryujin 360 AIO** (the CPU cooler, two stacked screens with a gap between them) gets CPU and cooler scenes,
+and system-wide scenes draw both. Animated at the half resolution the screens are fed, rendered with
+synthetic sensor data by [`docs/make-scene-gifs.ps1`](docs/make-scene-gifs.ps1). Pick them in the control
+app's gallery or playlists.
+
+### RTX 5090 panel
+
+| Scene | |
+|---|---|
+| **Blackwell**: a live GB202 die diagram: SM array lit by 3D load, GDDR7 PHYs, L2, NVENC/NVDEC, copy engines and PCIe 5.0 | <img src="docs/scenes/blackwell-gpu.gif" width="420"> |
+| **VRAM**: 16 GDDR7 packages around the die filling with use, tinted by junction temperature, traffic on the traces | <img src="docs/scenes/vram-gpu.gif" width="420"> |
+| **Boost**: the live voltage/frequency curve building up over time, power limit and temperature, and a best guess at what's holding the clocks back | <img src="docs/scenes/boost-gpu.gif" width="420"> |
+| **Engines**: 3D, memory controller, NVENC, NVDEC, copy and bus load, and a PCIe 5.0 x16 link panel, for streamers and creators | <img src="docs/scenes/engines-gpu.gif" width="420"> |
+| **Astral Cooling**: the card's three fans at real relative speeds (the middle one counter-rotating), duty, 0 dB mode, and a GPU "keeping up?" verdict | <img src="docs/scenes/astral-cooling-gpu.gif" width="420"> |
+
+### Ryujin 360 AIO (top screen above bottom)
+
+| Scene | | Scene | |
+|---|---|---|---|
+| **Ryzen**: the 9950X3D2 package, CCD1 on top and CCD2 below with V-Cache, per-core load and power, the I/O die | <img src="docs/scenes/ryzen-aio.gif" width="230"> | **Core Power**: per-core power and voltage for all 16 cores | <img src="docs/scenes/core-power-aio.gif" width="230"> |
+| **Threads**: all 32 threads as a scrolling heat map, grouped by core | <img src="docs/scenes/threads-aio.gif" width="230"> | **Cooling**: the Ryujin's pump and fans at real relative speeds with duty, and a "keeping up?" verdict with heat vs fan-effort history | <img src="docs/scenes/cooling-aio.gif" width="230"> |
+| **Memory**: the four DIMMs in their slots, each tinted by its own temperature, filling with use | <img src="docs/scenes/memory-aio.gif" width="230"> | **Hourglass**: CPU above, GPU below, the gap between the screens is the neck; GPU-bound, CPU-bound or balanced at a glance | <img src="docs/scenes/hourglass-aio.gif" width="230"> |
+
+### Both screens
 
 | Scene | Astral RTX 5090 panel | Ryujin 360 AIO |
 |---|---|---|
 | **Thermals**: every temperature as a thermometer, the one closest to its limit highlighted, 2-minute peaks | <img src="docs/scenes/thermals-gpu.gif" width="360"> | <img src="docs/scenes/thermals-aio.gif" width="230"> |
 | **Power**: watts flowing from the PSU into CPU and GPU, total draw, session energy | <img src="docs/scenes/power-gpu.gif" width="360"> | <img src="docs/scenes/power-aio.gif" width="230"> |
 | **Network**: download above, upload below the seam, 2 minutes, auto-scaled | <img src="docs/scenes/network-gpu.gif" width="360"> | <img src="docs/scenes/network-aio.gif" width="230"> |
-| **Threads**: all 32 CPU threads as a scrolling heat map, CCD by CCD | <img src="docs/scenes/threads-gpu.gif" width="360"> | <img src="docs/scenes/threads-aio.gif" width="230"> |
-| **Cooling**: pump and fans spinning at their real relative speeds, coolant colour by temperature, a "keeping up?" verdict | <img src="docs/scenes/cooling-gpu.gif" width="360"> | <img src="docs/scenes/cooling-aio.gif" width="230"> |
 | **Cluster**: a GT instrument cluster with eased needles and an ignition sweep | <img src="docs/scenes/cluster-gpu.gif" width="360"> | <img src="docs/scenes/cluster-aio.gif" width="230"> |
 | **Scope**: a four-channel oscilloscope with a sweeping beam and a CPU-vs-GPU XY plot | <img src="docs/scenes/scope-gpu.gif" width="360"> | <img src="docs/scenes/scope-aio.gif" width="230"> |
 | **Glance**: just the numbers that matter, readable across the room, almost no lit pixels | <img src="docs/scenes/glance-gpu.gif" width="360"> | <img src="docs/scenes/glance-aio.gif" width="230"> |
 | **Aurora**: curtains of light whose motion follows load and colour follows temperature | <img src="docs/scenes/aurora-gpu.gif" width="360"> | <img src="docs/scenes/aurora-aio.gif" width="230"> |
 | **Radar**: every component as a contact; distance from the centre is how stressed it is | <img src="docs/scenes/radar-gpu.gif" width="360"> | <img src="docs/scenes/radar-aio.gif" width="230"> |
+
+### 3D, rendered in Godot on the Radeon iGPU
+
+| Scene | |
+|---|---|
+| **Reactor** (both): a gold energy core in spinning containment rings; power drives the glow, load the lightning, heat tints it red | <img src="docs/scenes/reactor3d-gpu.gif" width="420"><br><img src="docs/scenes/reactor3d-aio.gif" width="230"> |
+| **Astral** (5090): the card itself in a slow hero drift, fans at their real speeds, fin glow and heat shimmer with temperature | <img src="docs/scenes/astral3d-gpu.gif" width="420"> |
+| **Galaxy** (5090): a spiral of 52,000 particles turning with GPU load, star colour by temperature, jets while a game runs | <img src="docs/scenes/galaxy-gpu.gif" width="420"> |
+| **Silicon City** (AIO): one tower per thread, two districts for the two CCDs, traffic with total load | <img src="docs/scenes/city-aio.gif" width="230"> |
+| **Coolant Loop** (AIO): a 3D cutaway of the Ryujin loop, coolant colour by CPU temperature, fans and pump at real speeds | <img src="docs/scenes/coolant3d-aio.gif" width="230"> |
 
 ## Hardware
 

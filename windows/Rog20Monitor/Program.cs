@@ -175,8 +175,10 @@ if (previewScene >= 0 && previewScene + 2 < args.Length)
         Console.WriteLine($"wrote {secs * 12:0} animation frames per target");
     }
 
+    var resolvedGpu = SceneRegistry.Resolve(id, SceneTargets.Gpu, state.Game != null);
     var resolved = SceneRegistry.Resolve(id, SceneTargets.Aio, state.Game != null);
-    Console.WriteLine($"wrote {id} previews to {dir} (aio resolves to '{resolved.Id}'; an unknown or unsupported id falls back to monitor)");
+    Console.WriteLine($"wrote {id} previews to {dir} (an unknown or unsupported id falls back to monitor)");
+    Console.WriteLine($"resolves: gpu={resolvedGpu.Id} aio={resolved.Id}");
     return 0;
 }
 

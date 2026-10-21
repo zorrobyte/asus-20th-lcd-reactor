@@ -4,10 +4,10 @@ using static Rog20Monitor.Gfx;
 namespace Rog20Monitor;
 
 /// <summary>
-/// The cooling system, alive: the AIO pump impeller and the three radiator fans drawn as rotors that turn at a
-/// fixed fraction of their real RPM (so a fan at twice the RPM visibly spins twice as fast), coolant flowing
-/// round a stylised loop at a pace set by the pump, the GPU fans (still when in 0 dB mode), and a verdict on
-/// whether the fans are keeping up with the CPU's heat.
+/// The Ryujin 360's own cooling, alive across both AIO screens: the pump impeller and the radiator fans (one
+/// rotor per fan header, however many there are) turning at a fixed fraction of their real RPM, coolant flowing
+/// round the loop at a pace set by the pump, and each header's duty. Below, a verdict on whether the cooler is
+/// keeping up with the CPU, with two minutes of CPU heat against fan effort.
 /// </summary>
 public sealed class CoolingScene : IScene
 {
@@ -19,27 +19,35 @@ public sealed class CoolingScene : IScene
     /// <summary>Coolant dash travel, px/s per pump RPM.</summary>
     private const float FlowPerRpm = 0.075f;
 
-    private const float RadFanMax = 2200, PumpMax = 3400, GpuFanMax = 3200, TjMax = 95;
+    private const float RadFanMax = 2200, PumpMax = 3400, TjMax = 95, TFloor = 30;
 
-    // Rotor slots in Motion.Angle: pump, three radiator fans, then up to four GPU fans.
-    private const int Pump = 0, Rad0 = 1, Gpu0 = 4, Slots = 8;
+    // Rotor slots in Motion.Angle: the pump, then up to six radiator fan headers.
+    private const int Pump = 0, Rad0 = 1, MaxRad = 6, Slots = Rad0 + MaxRad;
+
+    /// <summary>History length (one sample a second) of the heat-against-effort graph.</summary>
+    private const int Hist = 120;
 
     public string Id => "cooling";
     public string Name => "Cooling";
-    public string Description => "The pump and radiator fans spin at a scaled-down share of their real RPM while coolant flows round the loop, with GPU fans, CPU heat and fan effort side by side.";
-    public SceneTargets Targets => SceneTargets.Both;
+    public string Description => "The Ryujin's pump and radiator fans spin at a scaled-down share of their real RPM while coolant flows round the loop, with a verdict on whether the cooler is keeping up with the CPU.";
+    public SceneTargets Targets => SceneTargets.Aio;
     public int Order => 44;
 
-    /// <summary>Animation state; the GPU panel and the AIO pair are drawn on different threads, so one each.</summary>
+    /// <summary>Animation and history state. AIO only, so a single thread draws it.</summary>
     private sealed class Motion
     {
         public readonly AnimClock Clock = new();
         public readonly float[] Angle = new float[Slots];
         public readonly float[] Rate = new float[Slots];
         public float Flow;
+        public readonly float[] Heat = new float[Hist], Effort = new float[Hist];          // rings, 0..1
+        public readonly float[] HeatOut = new float[Hist], EffortOut = new float[Hist];    // oldest first, for drawing
+        public int Head, Count;
+        public float NextSample;
+        public bool Seeded;
     }
 
-    private readonly Motion _gpu = new(), _aio = new();
+    private readonly Motion _m = new();
 
     private static readonly SKTypeface BoldFace = Face("BarlowSemiCondensed-Bold.ttf");
     private static readonly SKTypeface SemiFace = Face("BarlowSemiCondensed-SemiBold.ttf");
@@ -50,15 +58,17 @@ public sealed class CoolingScene : IScene
 
     private static readonly SKColor BladeEdge = new(0xF2, 0xCC, 0x6A);
     private static readonly SKColor Still = new(0x3A, 0x38, 0x44);
+    private static readonly SKColor PumpTint = new(0x2E, 0x8F, 0xBF);
 
     // ================================================================ AIO pair: loop on top, verdict below
     public void DrawAio(SKCanvas c, DashboardState st)
     {
         var s = st.Now;
-        var m = _aio;
+        var m = _m;
         Advance(m, s);
-        Background(c, W, H * 2);
         var v = Assess(s);
+        Record(m, v);
+        Background(c, W, H * 2);
 
         // ---- Top screen: the loop
         Label(c, "COOLING", 60, 105, 68, Gold, bold: true);
@@ -66,121 +76,125 @@ public sealed class CoolingScene : IScene
 
         var loop = new SKRect(330, 195, 2130, 840);
         var radiator = new SKRect(690, 268, 2200, 768);
-        const float tank = 140, fanY = 518, fanR = 172;
+        const float tank = 140, fanY = 518, rpmY = 968, dutyY = 1036;
         Radiator(c, radiator, tank);
         Loop(c, loop, 110, 32, m.Flow, v.HotColor);
 
-        var block = new SKRect(90, 278, 570, 758);
-        Block(c, block);
-        Rotor(c, new SKPoint(330, fanY), 158, m, Pump, Frac(s.PumpRpm, PumpMax), Cool, pump: true, "PUMP", 46);
-        Rpm(c, 330, 1012, 112, s.PumpRpm, gpuFan: false);
+        Block(c, new SKRect(90, 278, 570, 758));
+        Rotor(c, new SKPoint(330, fanY), 158, m, Pump, v.Pump, Cool, pump: true, "PUMP", 46);
+        Rpm(c, 330, rpmY, 112, s.PumpRpm);
+        Duty(c, 330, dutyY, s.PumpDuty);
 
-        float coreL = radiator.Left, coreR = radiator.Right - tank, slot = (coreR - coreL) / 3;
-        for (int i = 0; i < 3; i++)
+        int n = Math.Min(s.RadiatorFans.Length, MaxRad);
+        float coreL = radiator.Left, coreR = radiator.Right - tank;
+        if (n == 0) Label(c, "NO FAN DATA", (coreL + coreR) / 2, fanY + 22, 64, Dim, SKTextAlign.Center, bold: true);
+        float slot = n == 0 ? 0 : (coreR - coreL) / n, fanR = Math.Min(196, slot / 2 - 54);
+        for (int i = 0; i < n; i++)
         {
-            float x = coreL + slot * (i + 0.5f), rpm = At(s.RadiatorFans, i);
-            Rotor(c, new SKPoint(x, fanY), fanR, m, Rad0 + i, Frac(rpm, RadFanMax), Gold, pump: false, $"FAN {i + 1}", 46);
-            Rpm(c, x, 1012, 112, rpm, gpuFan: false);
+            float x = coreL + slot * (i + 0.5f), rpm = s.RadiatorFans[i];
+            float frac = Frac(At(s.RadiatorFanDuty, i), 100);
+            if (float.IsNaN(frac)) frac = Frac(rpm, RadFanMax);
+            Rotor(c, new SKPoint(x, fanY), fanR, m, Rad0 + i, frac, Gold, pump: false, $"FAN {i + 1}", 46);
+            Rpm(c, x, rpmY, n > 3 ? 80 : 112, rpm);
+            Duty(c, x, dutyY, At(s.RadiatorFanDuty, i));
         }
 
-        // ---- Bottom screen: is the cooling keeping up?
+        // ---- Bottom screen: is the Ryujin keeping up with the CPU?
         c.Save();
         c.Translate(0, H);
 
         var cpu = new SKRect(48, 40, 760, 1040);
         Card(c, cpu, "CPU");
-        Gauge(c, new SKPoint(404, 545), 235, 42, st.Ease("coolA.t", s.CpuTemp / TjMax), Heat(s.CpuTemp, 35, 70, 90));
-        Value(c, F0(s.CpuTemp), "°C", 404, 612, 190, Text, SKTextAlign.Center);
-        Pair(c, 110, 960, "CCD1", s.Ccd1);
-        Pair(c, 430, 960, "CCD2", s.Ccd2);
+        Gauge(c, new SKPoint(404, 500), 225, 42, st.Ease("coolA.t", s.CpuTemp / TjMax), Heat(s.CpuTemp, 35, 70, 90));
+        Value(c, F0(s.CpuTemp), "°C", 404, 565, 190, Text, SKTextAlign.Center);
+        Label(c, "PACKAGE", 404, 690, 46, Dim, SKTextAlign.Center, bold: true);
+        Pair(c, 110, 850, "CCD1", s.Ccd1);
+        Pair(c, 430, 850, "CCD2", s.Ccd2);
+        Label(c, "POWER", 110, 975, 50, Dim);
+        Value(c, F0(s.CpuPower), "W", 700, 980, 100, Text, SKTextAlign.Right);
 
-        var bal = new SKRect(792, 40, 1448, 1040);
-        Card(c, bal, "BALANCE");
-        Label(c, v.Verdict, bal.MidX, 270, 84, v.Color, SKTextAlign.Center, bold: true);
-        Label(c, v.Detail, bal.MidX, 345, 48, Dim, SKTextAlign.Center);
-        Meter(c, bal.Left + 60, bal.Right - 60, 510, "CPU HEAT", F0(s.CpuTemp) + "°C",
-            st.Ease("coolA.h", v.Heat), Heat(s.CpuTemp, 35, 70, 90));
-        Meter(c, bal.Left + 60, bal.Right - 60, 720, "FAN EFFORT", Pct(v.Effort),
-            st.Ease("coolA.e", v.Effort), Cool);
-        Label(c, "POWER", bal.Left + 60, 960, 50, Dim);
-        Value(c, F0(s.CpuPower), "W", bal.Right - 60, 960, 116, Text, SKTextAlign.Right);
+        // The verdict on the left; the three things it weighs on the right.
+        var ver = new SKRect(792, 40, 2192, 520);
+        Card(c, ver, "KEEPING UP?");
+        Label(c, v.Verdict, 856, 300, 120, v.Color, bold: true);
+        Label(c, v.Headline, 856, 385, 54, Text);
+        Label(c, v.Detail, 856, 455, 46, Dim);
+        const float mL = 1620, mR = 2130;
+        Meter(c, mL, mR, 150, "CPU HEAT", F0(s.CpuTemp) + "°", st.Ease("coolA.h", v.Heat), v.HotColor);
+        Meter(c, mL, mR, 285, "FAN EFFORT", Pct(v.Effort), st.Ease("coolA.e", v.Effort), Cool);
+        Meter(c, mL, mR, 420, "PUMP", Pct(v.Pump), st.Ease("coolA.p", v.Pump), PumpTint);
 
-        var gpu = new SKRect(1480, 40, 2192, 1040);
-        Card(c, gpu, "GPU FANS");
-        GpuFans(c, gpu, s, m, 470, 132, 790, 96);
-        Label(c, "GPU", gpu.Left + 60, 960, 50, Dim);
-        Label(c, F0(s.GpuTemp) + "°C", gpu.Right - 60, 960, 76, Heat(s.GpuTemp, 35, 65, 85), SKTextAlign.Right, bold: true);
+        // Two minutes of heat against effort: heat climbing while effort stays flat is the cooler falling behind.
+        var hist = new SKRect(792, 552, 2192, 1040);
+        Card(c, hist, "LAST 2 MINUTES");
+        float lx = hist.Right - 60;
+        lx -= Label(c, "FAN EFFORT", lx, hist.Top + 88, 46, Dim, SKTextAlign.Right);
+        Swatch(c, lx - 30, hist.Top + 72, Cool);
+        lx -= 90;
+        lx -= Label(c, "CPU HEAT", lx, hist.Top + 88, 46, Dim, SKTextAlign.Right);
+        Swatch(c, lx - 30, hist.Top + 72, v.HotColor);
+        History(c, new SKRect(hist.Left + 60, hist.Top + 130, hist.Right - 60, hist.Bottom - 100), m, v.HotColor);
 
         c.Restore();
     }
 
-    // ================================================================ RTX 5090 panel: everything on one screen
-    public void DrawGpu(SKCanvas c, DashboardState st)
-    {
-        var s = st.Now;
-        var m = _gpu;
-        Advance(m, s);
-        Background(c, W, H);
-        var v = Assess(s);
-
-        Label(c, "COOLING", 60, 100, 68, Gold, bold: true);
-        Label(c, v.Verdict, W - 60, 100, 60, v.Color, SKTextAlign.Right, bold: true);
-
-        var loop = new SKRect(250, 205, 1390, 725);
-        var radiator = new SKRect(520, 270, 1460, 660);
-        const float tank = 120, fanY = 465, fanR = 100;
-        Radiator(c, radiator, tank);
-        Loop(c, loop, 90, 28, m.Flow, v.HotColor);
-
-        Block(c, new SKRect(80, 295, 420, 635));
-        Rotor(c, new SKPoint(250, fanY), 112, m, Pump, Frac(s.PumpRpm, PumpMax), Cool, pump: true, "PUMP", 44);
-        Rpm(c, 250, 845, 84, s.PumpRpm, gpuFan: false);
-
-        float coreL = radiator.Left, coreR = radiator.Right - tank, slot = (coreR - coreL) / 3;
-        for (int i = 0; i < 3; i++)
-        {
-            float x = coreL + slot * (i + 0.5f), rpm = At(s.RadiatorFans, i);
-            Rotor(c, new SKPoint(x, fanY), fanR, m, Rad0 + i, Frac(rpm, RadFanMax), Gold, pump: false, $"FAN {i + 1}", 44);
-            Rpm(c, x, 845, 84, rpm, gpuFan: false);
-        }
-
-        var gpu = new SKRect(1510, 150, 2192, 900);
-        Card(c, gpu, "GPU FANS");
-        GpuFans(c, gpu, s, m, 440, 104, 690, 84);
-        Label(c, "GPU", gpu.Left + 56, 850, 50, Dim);
-        Label(c, F0(s.GpuTemp) + "°C", gpu.Right - 56, 850, 72, Heat(s.GpuTemp, 35, 65, 85), SKTextAlign.Right, bold: true);
-
-        // Heat against effort, the two things the verdict weighs.
-        var strip = new SKRect(48, 930, 2192, 1050);
-        Card(c, strip);
-        float w = Label(c, "CPU HEAT", 96, 1010, 50, Dim);
-        Label(c, F0(s.CpuTemp) + "°C", 96 + w + 24, 1012, 72, Text, bold: true);
-        Bar(c, new SKRect(470, 972, 1040, 1008), st.Ease("coolG.h", v.Heat), Heat(s.CpuTemp, 35, 70, 90));
-        w = Label(c, "FAN EFFORT", 1140, 1010, 50, Dim);
-        Label(c, Pct(v.Effort), 1140 + w + 24, 1012, 72, Text, bold: true);
-        Bar(c, new SKRect(1570, 972, 2140, 1008), st.Ease("coolG.e", v.Effort), Cool);
-    }
-
     // ================================================================ assessment
-    private readonly record struct Assessment(string Verdict, string Detail, SKColor Color, SKColor HotColor, float Heat, float Effort);
+    private readonly record struct Assessment(string Verdict, string Headline, string Detail, SKColor Color,
+        SKColor HotColor, float Heat, float Effort, float Pump);
 
-    /// <summary>Weighs CPU temperature against how hard the radiator fans are working.</summary>
+    /// <summary>Weighs CPU temperature against how hard the radiator fans (and the pump) are working.</summary>
     private static Assessment Assess(Snapshot s)
     {
         float t = s.CpuTemp;
-        float fans = Avg(s.RadiatorFans);
-        float effort = float.IsNaN(fans) ? float.NaN : Math.Clamp(fans / RadFanMax, 0, 1);
-        float heat = float.IsNaN(t) ? 0 : Math.Clamp((t - 30) / (TjMax - 30), 0, 1);
+        float effort = Avg(s.RadiatorFanDuty) / 100;
+        if (float.IsNaN(effort)) effort = Avg(s.RadiatorFans) / RadFanMax;
+        effort = float.IsNaN(effort) ? float.NaN : Math.Clamp(effort, 0, 1);
+        float pump = float.IsNaN(s.PumpDuty) ? Frac(s.PumpRpm, PumpMax) : Math.Clamp(s.PumpDuty / 100, 0, 1);
+        float heat = float.IsNaN(t) ? 0 : Math.Clamp((t - TFloor) / (TjMax - TFloor), 0, 1);
         // Coolant leaving the block: gold when warm, towards red as the CPU nears its limit.
         var hot = float.IsNaN(t) ? Gold : Lerp(Gold, Hot, Math.Clamp((t - 65) / 25, 0, 1));
-        string room = float.IsNaN(t) ? "" : $"{MathF.Max(0, TjMax - t):0}° BELOW LIMIT";
         float e = float.IsNaN(effort) ? 0 : effort;
+        string room = float.IsNaN(t) ? "" : $"{MathF.Max(0, TjMax - t):0}° BELOW THE CPU'S LIMIT";
+        string fans = float.IsNaN(effort) ? "FAN DUTY UNAVAILABLE" : $"FANS AT {e * 100:0}%  ·  {Spare(e)}";
 
-        if (float.IsNaN(t)) return new("NO CPU DATA", "TEMPERATURE UNAVAILABLE", Dim, hot, heat, effort);
-        if (t >= 88) return new(e >= 0.8f ? "AT THE LIMIT" : "RUNNING HOT", room, Hot, hot, heat, effort);
-        if (t >= 76) return new("WORKING HARD", room, Lerp(Gold, Hot, 0.35f), hot, heat, effort);
-        if (t < 60 && e < 0.6f) return new("COOL & QUIET", room, Cool, hot, heat, effort);
-        return new("KEEPING UP", room, Cool, hot, heat, effort);
+        int stopped = -1;
+        for (int i = 0; i < s.RadiatorFans.Length; i++)
+            if (s.RadiatorFans[i] < 1) { stopped = i; break; }   // NaN compares false: unknown is not stopped
+
+        if (s.PumpRpm < 1) return new("PUMP STOPPED", "NO COOLANT FLOW", "CHECK THE AIO", Hot, hot, heat, effort, pump);
+        if (float.IsNaN(t)) return new("NO CPU DATA", "TEMPERATURE UNAVAILABLE", fans, Dim, hot, heat, effort, pump);
+        if (stopped >= 0 && t >= 60)
+            return new("FAN STOPPED", $"FAN {stopped + 1} IS NOT SPINNING", room, Hot, hot, heat, effort, pump);
+        if (t >= 88) return new(e >= 0.8f ? "AT THE LIMIT" : "RUNNING HOT", room, fans, Hot, hot, heat, effort, pump);
+        if (t >= 76) return new(e >= 0.8f ? "FLAT OUT" : "WORKING HARD", room, fans, Lerp(Gold, Hot, 0.35f), hot, heat, effort, pump);
+        if (t < 60 && e < 0.6f) return new("COOL & QUIET", room, fans, Cool, hot, heat, effort, pump);
+        return new("KEEPING UP", room, fans, Cool, hot, heat, effort, pump);
+    }
+
+    private static string Spare(float effort) =>
+        effort < 0.5f ? "PLENTY IN RESERVE" : effort < 0.8f ? "SOME IN RESERVE" : "LITTLE IN RESERVE";
+
+    /// <summary>One heat/effort sample a second into the history rings.</summary>
+    private static void Record(Motion m, Assessment v)
+    {
+        if (!m.Seeded)
+        {
+            m.Seeded = true;
+            // Under ROG20_DEMO the synthetic sensors have a past, so the preview shows a full graph.
+            if (Environment.GetEnvironmentVariable("ROG20_DEMO") is { Length: > 0 })
+                for (int k = Hist - 1; k >= 1; k--) Push(m, Assess(DemoData.Snapshot(-k)));
+        }
+        if (m.Clock.Time < m.NextSample) return;
+        m.NextSample = m.Clock.Time + 1;
+        Push(m, v);
+    }
+
+    private static void Push(Motion m, Assessment v)
+    {
+        m.Heat[m.Head] = v.Heat;
+        m.Effort[m.Head] = v.Effort;
+        m.Head = (m.Head + 1) % Hist;
+        m.Count = Math.Min(m.Count + 1, Hist);
     }
 
     // ================================================================ animation
@@ -189,8 +203,7 @@ public sealed class CoolingScene : IScene
         m.Clock.Tick();
         float dt = m.Clock.Dt;
         m.Rate[Pump] = Turns(s.PumpRpm);
-        for (int i = 0; i < 3; i++) m.Rate[Rad0 + i] = Turns(At(s.RadiatorFans, i));
-        for (int i = 0; i < 4; i++) m.Rate[Gpu0 + i] = Turns(At(s.GpuFans, i));
+        for (int i = 0; i < MaxRad; i++) m.Rate[Rad0 + i] = Turns(At(s.RadiatorFans, i));
         for (int i = 0; i < Slots; i++) m.Angle[i] = (m.Angle[i] + m.Rate[i] * dt) % MathF.Tau;
         float pump = float.IsNaN(s.PumpRpm) ? 0 : Math.Max(0, s.PumpRpm);
         m.Flow = (m.Flow + pump * FlowPerRpm * dt) % 10000f;
@@ -201,7 +214,7 @@ public sealed class CoolingScene : IScene
 
     // ================================================================ drawing pieces
     /// <summary>
-    /// One rotor: an RPM arc (270°, open at the bottom where its name sits), the housing, faint trailing copies
+    /// One rotor: a duty arc (270°, open at the bottom where its name sits), the housing, faint trailing copies
     /// of the blades whose spread grows with speed, the blades and a gold hub.
     /// </summary>
     private static void Rotor(SKCanvas c, SKPoint at, float r, Motion m, int slot, float frac, SKColor accent,
@@ -346,36 +359,43 @@ public sealed class CoolingScene : IScene
         c.DrawRoundRect(r, 44, 44, p);
     }
 
-    /// <summary>GPU fan rotors spread across a card, each with its RPM (or 0 dB) and share of maximum below.</summary>
-    private static void GpuFans(SKCanvas c, SKRect card, Snapshot s, Motion m, float y, float maxR, float valueY, float valueSize)
+    /// <summary>Heat and effort over the last two minutes, with faint quarter lines and a "now" marker.</summary>
+    private static void History(SKCanvas c, SKRect r, Motion m, SKColor hot)
     {
-        int n = Math.Min(s.GpuFans.Length, 4);
-        if (n == 0)
+        using var grid = new SKPaint { IsAntialias = true, Color = Track, StrokeWidth = 4 };
+        for (int q = 0; q <= 4; q++)
         {
-            Label(c, "NO FAN DATA", card.MidX, y + 20, 56, Dim, SKTextAlign.Center, bold: true);
-            return;
+            float y = r.Bottom - r.Height * q / 4f;
+            c.DrawLine(r.Left, y, r.Right, y, grid);
         }
-        float slot = (card.Width - 40) / n;
-        float r = Math.Min(maxR, slot / 2 - 36);
-        for (int i = 0; i < n; i++)
+        // Oldest first; slots not filled yet stay NaN so the graph grows in from the right.
+        int missing = Hist - m.Count;
+        for (int i = 0; i < Hist; i++)
         {
-            float x = card.Left + 20 + slot * (i + 0.5f), rpm = s.GpuFans[i];
-            Rotor(c, new SKPoint(x, y), r, m, Gpu0 + i, Frac(rpm, GpuFanMax), Gold, pump: false, $"FAN {i + 1}", 44);
-            Rpm(c, x, valueY, valueSize, rpm, gpuFan: true);
+            int src = (m.Head + i) % Hist;
+            bool have = i >= missing;
+            m.HeatOut[i] = have ? m.Heat[src] : float.NaN;
+            m.EffortOut[i] = have ? m.Effort[src] : float.NaN;
         }
+        Spark(c, r, m.EffortOut, 1, Cool);
+        Spark(c, r, m.HeatOut, 1, hot);
+        Label(c, "2 MIN AGO", r.Left, r.Bottom + 62, 44, Dim);
+        Label(c, "NOW", r.Right, r.Bottom + 62, 44, Dim, SKTextAlign.Right);
+    }
+
+    private static void Swatch(SKCanvas c, float x, float y, SKColor color)
+    {
+        using var p = new SKPaint { IsAntialias = true, Color = color };
+        c.DrawRoundRect(new SKRect(x - 22, y - 7, x + 22, y + 7), 7, 7, p);
     }
 
     // ================================================================ text
-    /// <summary>
-    /// An RPM reading centred on <paramref name="x"/>: the number, then "RPM" at the 44 px floor. A stopped GPU fan
-    /// is its 0 dB mode; a stopped pump or radiator fan is a fault, so it is called out in red.
-    /// </summary>
-    private static void Rpm(SKCanvas c, float x, float y, float size, float rpm, bool gpuFan)
+    /// <summary>An RPM reading centred on <paramref name="x"/>: the number, then "RPM" at the 44 px floor. A stopped pump or fan is called out in red.</summary>
+    private static void Rpm(SKCanvas c, float x, float y, float size, float rpm)
     {
         if (!float.IsNaN(rpm) && rpm < 1)
         {
-            if (gpuFan) Label(c, "0 dB", x, y, size, Cool, SKTextAlign.Center, bold: true);
-            else Label(c, "STOPPED", x, y, size * 0.75f, Hot, SKTextAlign.Center, bold: true);
+            Label(c, "STOPPED", x, y, size * 0.75f, Hot, SKTextAlign.Center, bold: true);
             return;
         }
         using var big = new SKFont(BoldFace, size);
@@ -389,6 +409,21 @@ public sealed class CoolingScene : IScene
         c.DrawText("RPM", left + wNum + gap, y, SKTextAlign.Left, small, p);
     }
 
+    /// <summary>A header's duty under its RPM, e.g. "45% DUTY" (nothing when the board doesn't report it).</summary>
+    private static void Duty(SKCanvas c, float x, float y, float duty)
+    {
+        if (float.IsNaN(duty)) return;
+        using var big = new SKFont(BoldFace, 52);
+        using var small = new SKFont(SemiFace, 44);
+        string num = $"{duty:0}%";
+        float wNum = big.MeasureText(num), gap = 12, wUnit = small.MeasureText("DUTY");
+        float left = x - (wNum + gap + wUnit) / 2;
+        using var p = new SKPaint { IsAntialias = true, Color = Gold };
+        c.DrawText(num, left, y, SKTextAlign.Left, big, p);
+        p.Color = Dim;
+        c.DrawText("DUTY", left + wNum + gap, y, SKTextAlign.Left, small, p);
+    }
+
     private static void Pair(SKCanvas c, float x, float y, string name, float temp)
     {
         float w = Label(c, name, x, y, 50, Dim);
@@ -398,9 +433,9 @@ public sealed class CoolingScene : IScene
     /// <summary>A labelled meter: name on the left, reading on the right, a thick bar below.</summary>
     private static void Meter(SKCanvas c, float left, float right, float y, string name, string reading, float frac, SKColor color)
     {
-        Label(c, name, left, y, 50, Dim);
-        Label(c, reading, right, y, 72, Text, SKTextAlign.Right, bold: true);
-        Bar(c, new SKRect(left, y + 36, right, y + 84), frac, color);
+        Label(c, name, left, y, 48, Dim);
+        Label(c, reading, right, y, 64, Text, SKTextAlign.Right, bold: true);
+        Bar(c, new SKRect(left, y + 26, right, y + 66), frac, color);
     }
 
     // ================================================================ helpers

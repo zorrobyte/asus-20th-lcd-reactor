@@ -40,6 +40,7 @@ public sealed class GodotHost : IDisposable
     private readonly int _gpuIndex;
     private readonly Dictionary<string, Renderer> _running = [];
     private readonly Dictionary<string, DateTime> _failedAt = [];
+    private readonly HashSet<string> _imported = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _timer;
     private readonly object _gate = new();
     private bool _disposed;
@@ -110,16 +111,25 @@ public sealed class GodotHost : IDisposable
             _failedAt[key] = DateTime.UtcNow;
             return;
         }
-        // A fresh checkout has no .godot import cache (it's not in git), and without it fonts and other
-        // resources fail to load: import once, synchronously, before the first run.
-        if (!Directory.Exists(Path.Combine(dir, ".godot")))
+        // A fresh checkout has no .godot import cache (it's not in git), and a cache can be partial (a run before
+        // any import creates the folder): without it fonts and other resources fail to load. So import once per
+        // project per engine session, synchronously (headless, a few seconds), before its first run.
+        if (_imported.Add(dir))
         {
             Log(key, "importing project resources (first run)");
             using var import = Process.Start(new ProcessStartInfo(_godot!, $"--headless --path \"{dir}\" --import")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             });
-            if (import != null && !import.WaitForExit(120_000)) { try { import.Kill(); } catch { } }
+            if (import != null)
+            {
+                // Drain the (chatty) output, or a full pipe blocks the import.
+                import.OutputDataReceived += (_, _) => { };
+                import.ErrorDataReceived += (_, _) => { };
+                import.BeginOutputReadLine();
+                import.BeginErrorReadLine();
+                if (!import.WaitForExit(180_000)) { try { import.Kill(); } catch { } Log(key, "import timed out"); }
+            }
         }
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -178,7 +188,14 @@ public sealed class GodotHost : IDisposable
                 if (Interlocked.Increment(ref r.Frames) == 1) Log(r.Key, "first frame received");
             }
         }
-        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or InvalidDataException or EndOfStreamException) { }
+        // A closed link (the renderer stopped, or the host is shutting down) ends up here in several forms
+        // (IOException, ObjectDisposedException, NotSupportedException from a closed BufferedStream, ...).
+        // This thread must never take the engine down, so everything ends the loop.
+        catch (Exception e)
+        {
+            if (e is not (IOException or SocketException or ObjectDisposedException or NotSupportedException or EndOfStreamException))
+                Log(r.Key, $"frame link: {e.GetType().Name}: {e.Message}");
+        }
     }
 
     private void Stop(Renderer r)
