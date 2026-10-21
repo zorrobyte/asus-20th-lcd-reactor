@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Control app for the Rog20Monitor engine: live previews, scene gallery, playlists, settings, tray.
+       Runs without admin; talks to the (elevated) engine over its named pipe and edits settings.json. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon); WPF has none. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Rog20Control</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF and WinForms both define Application, Button, ...; WinForms types are named explicitly instead. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Previews draw with Rog20.Core into a WriteableBitmap (Controls/SkiaElement.cs). -->
+    <PackageReference Include="SkiaSharp" Version="4.153.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\shared\Rog20.Core\Rog20.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same Barlow Semi Condensed the scenes use (SIL OFL 1.1). -->
+    <Resource Include="..\..\shared\Rog20.Core\Fonts\*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+</Project>

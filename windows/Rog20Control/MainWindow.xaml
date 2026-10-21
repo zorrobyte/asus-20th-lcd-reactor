@@ -1,0 +1,130 @@
+<Window x:Class="Rog20Control.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Rog20Control"
+        Title="Rog20 Control" Width="1440" Height="900" MinWidth="1120" MinHeight="720"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="{StaticResource Body}" FontSize="13.5" UseLayoutRounding="True"
+        Icon="pack://application:,,,/Assets/app.ico">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Border x:Name="Root" Background="{StaticResource Bg}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="248" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="34" />
+            </Grid.RowDefinitions>
+
+            <!-- ======================================================== rail -->
+            <Border Grid.RowSpan="2" Background="{StaticResource Rail}" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <!-- Brand (inside the caption area, so it drags the window) -->
+                    <Grid DockPanel.Dock="Top" Margin="24,26,20,30">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- The app icon, drawn as vectors so it stays crisp at any DPI. -->
+                        <Border Width="42" Height="42" CornerRadius="10" BorderBrush="{StaticResource Gold}" BorderThickness="1.5"
+                                VerticalAlignment="Center" ClipToBounds="True">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#17161D" Offset="0" />
+                                    <GradientStop Color="#060609" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <TextBlock Text="20" FontFamily="{StaticResource Display}" FontWeight="Bold" FontSize="24" Foreground="{StaticResource Gold}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="ROG EDITION 20" Style="{StaticResource Eyebrow}" FontSize="12.5" />
+                            <TextBlock Text="LCD REACTOR" FontFamily="{StaticResource Display}" FontWeight="Bold" FontSize="23"
+                                       Margin="0,-3,0,0" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Engine card -->
+                    <Border DockPanel.Dock="Bottom" Margin="16,0,16,18" Padding="16,14" CornerRadius="12"
+                            Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="10" Height="10" VerticalAlignment="Center">
+                                    <Ellipse Fill="{Binding State, Converter={StaticResource StateBrush}}" Opacity="0.25" Width="10" Height="10" />
+                                    <Ellipse Fill="{Binding State, Converter={StaticResource StateBrush}}" Width="6" Height="6" />
+                                </Grid>
+                                <TextBlock Text="{Binding StateTitle}" Margin="9,0,0,0" FontFamily="{StaticResource Display}"
+                                           FontWeight="Bold" FontSize="15.5" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding StateDetail}" Style="{StaticResource Caption}" Margin="0,6,0,0" FontSize="12" />
+                            <Button Content="Start engine" Style="{StaticResource BtnPrimary}" Margin="0,12,0,0"
+                                    Command="{Binding StartEngine}"
+                                    Visibility="{Binding IsOffline, Converter={StaticResource VisibleWhen}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Navigation -->
+                    <StackPanel x:Name="Nav">
+                        <RadioButton Style="{StaticResource NavItem}" Content="LIVE" Tag="&#xE7F4;" IsChecked="True" Checked="OnNav" x:Name="NavLive" />
+                        <RadioButton Style="{StaticResource NavItem}" Content="SCENES" Tag="&#xF0E2;" Checked="OnNav" x:Name="NavScenes" />
+                        <RadioButton Style="{StaticResource NavItem}" Content="PLAYLISTS" Tag="&#xE8FD;" Checked="OnNav" x:Name="NavPlaylists" />
+                        <RadioButton Style="{StaticResource NavItem}" Content="SETTINGS" Tag="&#xE713;" Checked="OnNav" x:Name="NavSettings" />
+                        <RadioButton Style="{StaticResource NavItem}" Content="ENGINE" Tag="&#xE9D9;" Checked="OnNav" x:Name="NavEngine" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ======================================================== page -->
+            <Grid Grid.Column="1">
+                <Border Background="{StaticResource GoldGlow}" Opacity="0.55" IsHitTestVisible="False" />
+                <ContentControl x:Name="Page" Focusable="False" Margin="0,0,0,0" />
+                <!-- Caption buttons -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                    <Button Style="{StaticResource BtnCaption}" Content="&#xE921;" Click="OnMinimize" WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Minimize" />
+                    <Button Style="{StaticResource BtnCaption}" x:Name="MaxButton" Content="&#xE922;" Click="OnMaximize"
+                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Maximize" />
+                    <Button Style="{StaticResource BtnClose}" Content="&#xE8BB;" Click="OnClose" WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Close to the tray" />
+                </StackPanel>
+            </Grid>
+
+            <!-- ======================================================== status bar -->
+            <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource Rail}" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center" TextElement.FontSize="12.5">
+                    <StackPanel.Resources>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource Faint}" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                        </Style>
+                        <Style x:Key="Val" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource Text}" />
+                            <Setter Property="Margin" Value="6,0,22,0" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                        </Style>
+                    </StackPanel.Resources>
+                    <Ellipse Width="7" Height="7" Fill="{Binding State, Converter={StaticResource StateBrush}}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding StateTitle}" Style="{StaticResource Val}" Margin="8,0,22,0" />
+                    <TextBlock Text="SCREENS" FontFamily="{StaticResource Display}" FontWeight="Bold" />
+                    <TextBlock Text="{Binding ScreensText}" Style="{StaticResource Val}" />
+                    <TextBlock Text="5090" FontFamily="{StaticResource Display}" FontWeight="Bold" />
+                    <TextBlock Text="{Binding GpuFpsText}" Style="{StaticResource Val}" />
+                    <TextBlock Text="AIO" FontFamily="{StaticResource Display}" FontWeight="Bold" />
+                    <TextBlock Text="{Binding AioFpsText}" Style="{StaticResource Val}" />
+                    <TextBlock Text="CPU" FontFamily="{StaticResource Display}" FontWeight="Bold" />
+                    <TextBlock Text="{Binding CpuText}" Style="{StaticResource Val}" />
+                    <TextBlock Text="RENDERER" FontFamily="{StaticResource Display}" FontWeight="Bold" />
+                    <TextBlock Text="{Binding RendererText}" Style="{StaticResource Val}" />
+                    <TextBlock Text="GAME" FontFamily="{StaticResource Display}" FontWeight="Bold" />
+                    <TextBlock Text="{Binding GameText}" Style="{StaticResource Val}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

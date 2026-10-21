@@ -1,0 +1,264 @@
+using System.Collections.ObjectModel;
+using Rog20Monitor;
+
+namespace Rog20Control;
+
+/// <summary>A registered scene, as the gallery and the playlist editor show it.</summary>
+public sealed class SceneInfo(IScene scene)
+{
+    public IScene Scene { get; } = scene;
+    public string Id => Scene.Id;
+    public string Name => Scene.Name;
+    public string Title => Scene.Name.ToUpperInvariant();
+    public string Description => Scene.Description;
+    public bool Gpu => Scene.Supports(SceneTargets.Gpu);
+    public bool Aio => Scene.Supports(SceneTargets.Aio);
+    public bool Both => Gpu && Aio;
+    public bool RequiresGame => Scene.RequiresGame;
+
+    /// <summary>The target to preview it on when there's room for only one.</summary>
+    public string PrimaryTarget => Gpu ? "gpu" : "aio";
+
+    public string TargetsText => Both ? "5090 panel + AIO pair" : Gpu ? "5090 panel only" : "AIO pair only";
+}
+
+/// <summary>One physical screen (the 5090 panel, or the AIO pair) with its playlist and what it shows now.</summary>
+public sealed class ScreenModel : Observable
+{
+    private readonly AppModel _app;
+    private bool _gameAuto;
+    private string _nowName = "", _nowSource = "", _fps = "";
+    private bool _isOverride;
+
+    public ScreenModel(AppModel app, string target)
+    {
+        _app = app;
+        Target = target;
+        Kind = target == "aio" ? SceneTargets.Aio : SceneTargets.Gpu;
+        Add = new Command(id => AddScene((string)id!));
+        ShowNow = new Command(id => _app.ShowNow(Target, (string)id!));
+        Resume = new Command(() => _app.Resume(Target));
+    }
+
+    public string Target { get; }
+    public SceneTargets Kind { get; }
+    public string Title => Target == "aio" ? "AIO PAIR" : "5090 PANEL";
+    public string Eyebrow => Target == "aio" ? "RYUJIN 360 AIO  ·  TOP + BOTTOM" : "ASTRAL RTX 5090";
+    public string Resolution => Target == "aio" ? "2 × 2240 × 1080" : "2240 × 1080";
+
+    /// <summary>Scenes this screen can show, in gallery order.</summary>
+    public IEnumerable<SceneInfo> Available => _app.Scenes.Where(s => s.Scene.Supports(Kind));
+
+    public ObservableCollection<EntryModel> Entries { get; } = [];
+
+    public Command Add { get; }
+    public Command ShowNow { get; }
+    public Command Resume { get; }
+
+    public bool GameAuto
+    {
+        get => _gameAuto;
+        set
+        {
+            if (Set(ref _gameAuto, value)) Changed();
+        }
+    }
+
+    public string CycleText
+    {
+        get
+        {
+            int total = Entries.Where(e => e.Enabled).Sum(e => e.Seconds);
+            return total == 0 ? "EMPTY: SHOWS THE MONITOR" : $"CYCLE {EntryModel.Duration(total).ToUpperInvariant()}";
+        }
+    }
+
+    public bool IsEmpty => Entries.Count == 0;
+
+    // ---------------------------------------------------------------- now showing (from the engine, or simulated)
+    public string NowName { get => _nowName; private set => Set(ref _nowName, value); }
+    public string NowSource { get => _nowSource; private set => Set(ref _nowSource, value); }
+    public string FpsText { get => _fps; private set => Set(ref _fps, value); }
+    public bool IsOverride { get => _isOverride; private set => Set(ref _isOverride, value); }
+
+    public void UpdateNow(TargetStatus? status, bool live)
+    {
+        string id = status?.Scene is { Length: > 0 } s ? s : _app.Live.SceneFor(Target);
+        var scene = SceneRegistry.Lookup(id, Kind);
+        NowName = (status?.Source == "off" ? "Screens dark" : scene?.Name ?? id).ToUpperInvariant();
+        IsOverride = status?.Source == "override";
+        NowSource = status?.Source switch
+        {
+            "override" => status.SecondsLeft > 0 ? $"SHOWN FROM HERE  ·  {Clock(status.SecondsLeft)} LEFT" : "SHOWN FROM HERE  ·  UNTIL RESUMED",
+            "game" => "A GAME IS IN FRONT",
+            "off" => "PC LOCKED, ASLEEP OR IDLE",
+            "playlist" => $"PLAYLIST  ·  NEXT IN {Clock(status.SecondsLeft)}",
+            _ => live ? "" : "ENGINE OFFLINE  ·  PLAYLIST PREVIEW",
+        };
+        FpsText = status != null ? $"{status.Fps:0.0} FPS" : "";
+        var (entry, _) = Playlist.At(Entries.Select(e => e.Entry).ToList(), DateTime.Now);
+        bool playlist = status == null || status.Source == "playlist";
+        foreach (var e in Entries) e.IsNow = playlist && e.Entry == entry;
+    }
+
+    private static string Clock(double seconds)
+    {
+        var t = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, seconds)));
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+    }
+
+    // ---------------------------------------------------------------- playlist editing
+    public void Load(ScreenSettings s)
+    {
+        _gameAuto = s.GameAuto;
+        Entries.Clear();
+        foreach (var e in s.Playlist) Entries.Add(new EntryModel(this, e));
+        Renumber();
+        Raise(nameof(GameAuto));
+    }
+
+    public void AddScene(string id)
+    {
+        Entries.Add(new EntryModel(this, new PlaylistEntry { Scene = id, Seconds = 30 }));
+        Renumber();
+        Changed();
+    }
+
+    public void Move(EntryModel e, int delta)
+    {
+        int i = Entries.IndexOf(e), j = i + delta;
+        if (i < 0 || j < 0 || j >= Entries.Count) return;
+        Entries.Move(i, j);
+        Renumber();
+        Changed();
+    }
+
+    public void Remove(EntryModel e)
+    {
+        Entries.Remove(e);
+        Renumber();
+        Changed();
+    }
+
+    private void Renumber()
+    {
+        for (int i = 0; i < Entries.Count; i++) Entries[i].SetPosition(i, Entries.Count);
+        Raise(nameof(IsEmpty));
+    }
+
+    /// <summary>Writes the playlist back into the settings and schedules a save.</summary>
+    public void Changed()
+    {
+        var s = _app.Settings.For(Target);
+        s.GameAuto = _gameAuto;
+        s.Playlist = Entries.Select(e => e.Entry).ToList();
+        Raise(nameof(CycleText));
+        _app.SettingsChanged();
+    }
+}
+
+/// <summary>One row of a playlist.</summary>
+public sealed class EntryModel : Observable
+{
+    private readonly ScreenModel _screen;
+    private bool _isNow, _isFirst, _isLast;
+    private string _number = "";
+
+    public EntryModel(ScreenModel screen, PlaylistEntry entry)
+    {
+        _screen = screen;
+        Entry = entry;
+        Up = new Command(() => _screen.Move(this, -1), _ => !_isFirst);
+        Down = new Command(() => _screen.Move(this, 1), _ => !_isLast);
+        RemoveMe = new Command(() => _screen.Remove(this));
+        Longer = new Command(() => Seconds += Step(Seconds, up: true));
+        Shorter = new Command(() => Seconds -= Step(Seconds, up: false), _ => Seconds > EngineSettings.MinSeconds);
+    }
+
+    public PlaylistEntry Entry { get; }
+    public string Target => _screen.Target;
+    public string SceneId => Entry.Scene;
+    private IScene? Scene => SceneRegistry.Lookup(Entry.Scene, _screen.Kind);
+    public string Name => (Scene?.Name ?? $"Unknown scene \"{Entry.Scene}\"").ToUpperInvariant();
+    public string Detail => Scene == null ? "Not available on this screen; shows the monitor" : Scene.Id == Entry.Scene ? Scene.Id : $"{Entry.Scene} → {Scene.Id}";
+    public string Number { get => _number; private set => Set(ref _number, value); }
+
+    public Command Up { get; }
+    public Command Down { get; }
+    public Command RemoveMe { get; }
+    public Command Longer { get; }
+    public Command Shorter { get; }
+
+    public int Seconds
+    {
+        get => Entry.Seconds;
+        set
+        {
+            value = Math.Clamp(value, EngineSettings.MinSeconds, EngineSettings.MaxSeconds);
+            if (value == Entry.Seconds) return;
+            Entry.Seconds = value;
+            Raise(nameof(Seconds), nameof(SecondsText));
+            _screen.Changed();
+        }
+    }
+
+    /// <summary>"30 s", "2 min", "1 min 30 s"; typing accepts "90", "90s", "2m", "1:30" or "1h".</summary>
+    public string SecondsText
+    {
+        get => Duration(Entry.Seconds);
+        set
+        {
+            if (ParseDuration(value) is { } s) Seconds = s;
+            else Raise(nameof(SecondsText));
+        }
+    }
+
+    public bool Enabled
+    {
+        get => Entry.Enabled;
+        set
+        {
+            if (value == Entry.Enabled) return;
+            Entry.Enabled = value;
+            Raise(nameof(Enabled));
+            _screen.Changed();
+        }
+    }
+
+    /// <summary>The entry the playlist is on right now.</summary>
+    public bool IsNow { get => _isNow; set => Set(ref _isNow, value); }
+
+    internal void SetPosition(int index, int count)
+    {
+        Number = (index + 1).ToString("00");
+        _isFirst = index == 0;
+        _isLast = index == count - 1;
+    }
+
+    private static int Step(int s, bool up) => (up ? s : s - 1) switch { < 30 => 5, < 120 => 15, < 600 => 60, < 3600 => 300, _ => 900 };
+
+    public static string Duration(int seconds)
+    {
+        var t = TimeSpan.FromSeconds(seconds);
+        if (seconds < 60) return $"{seconds} s";
+        if (t.TotalHours >= 1) return t.Minutes == 0 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalHours} h {t.Minutes} min";
+        return t.Seconds == 0 ? $"{(int)t.TotalMinutes} min" : $"{(int)t.TotalMinutes} min {t.Seconds} s";
+    }
+
+    public static int? ParseDuration(string? text)
+    {
+        text = text?.Trim().ToLowerInvariant().Replace(" ", "");
+        if (string.IsNullOrEmpty(text)) return null;
+        if (text.Contains(':'))
+        {
+            var parts = text.Split(':');
+            return parts.All(p => int.TryParse(p, out _)) ? parts.Aggregate(0, (acc, p) => acc * 60 + int.Parse(p)) : null;
+        }
+        int unit = 1;
+        if (text.EndsWith("min")) (text, unit) = (text[..^3], 60);
+        else if (text.EndsWith('m')) (text, unit) = (text[..^1], 60);
+        else if (text.EndsWith('h')) (text, unit) = (text[..^1], 3600);
+        else if (text.EndsWith('s')) text = text[..^1];
+        return double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? (int)Math.Round(v * unit) : null;
+    }
+}

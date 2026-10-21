@@ -1,0 +1,170 @@
+<UserControl x:Class="Rog20Control.GalleryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Rog20Control"
+             x:Name="Self">
+    <UserControl.Resources>
+        <!-- A whole card is one button. -->
+        <Style x:Key="CardButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <ContentPresenter />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TargetChip" TargetType="Border" BasedOn="{StaticResource Chip}" />
+
+        <DataTemplate x:Key="SceneCard" DataType="{x:Type local:SceneInfo}">
+            <Button Style="{StaticResource CardButton}" Click="OnCardClick" Tag="{Binding}" Margin="0,0,18,18">
+                <Border x:Name="card" Width="316" Height="292" CornerRadius="14" Background="{StaticResource Surface}" BorderThickness="1">
+                    <Border.BorderBrush>
+                        <MultiBinding Converter="{StaticResource SelectedBorder}">
+                            <Binding />
+                            <Binding Path="Selected" ElementName="Self" />
+                        </MultiBinding>
+                    </Border.BorderBrush>
+                    <DockPanel>
+                        <!-- Live thumbnails on the screens this scene supports -->
+                        <Border DockPanel.Dock="Top" Height="150" Margin="8,8,8,0" CornerRadius="9" Background="#000000">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <local:ScenePreview Target="gpu" Scene="{Binding Id}" Gallery="True" Fps="12" Corner="3" x:Name="gpuThumb"
+                                                    Height="120" Visibility="{Binding Gpu, Converter={StaticResource VisibleWhen}}" />
+                                <local:ScenePreview Target="aio" Scene="{Binding Id}" Gallery="True" Fps="12" Corner="3" x:Name="aioThumb"
+                                                    Height="120" Visibility="{Binding Aio, Converter={StaticResource VisibleWhen}}" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Margin="18,14,18,0">
+                            <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Description}" Style="{StaticResource Caption}" Margin="0,4,0,0" Height="50"
+                                       TextTrimming="WordEllipsis" LineHeight="17" />
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Border Style="{StaticResource Chip}" Visibility="{Binding Gpu, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock Text="5090 PANEL" Style="{StaticResource ChipText}" />
+                                </Border>
+                                <Border Style="{StaticResource Chip}" Visibility="{Binding Aio, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock Text="AIO PAIR" Style="{StaticResource ChipText}" />
+                                </Border>
+                                <Border Style="{StaticResource Chip}" Background="{StaticResource GoldWash}"
+                                        Visibility="{Binding RequiresGame, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock Text="WHILE GAMING" Style="{StaticResource ChipText}" Foreground="{StaticResource Gold}" />
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Button>
+            <DataTemplate.Triggers>
+                <!-- Scenes on both screens get two smaller thumbnails side by side. -->
+                <DataTrigger Binding="{Binding Both}" Value="True">
+                    <Setter TargetName="gpuThumb" Property="Height" Value="92" />
+                    <Setter TargetName="aioThumb" Property="Height" Value="92" />
+                    <Setter TargetName="aioThumb" Property="Margin" Value="9,0,0,0" />
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="card" Property="Background" Value="{StaticResource Surface2}" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Margin="40,34,32,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.ColumnSpan="2" Margin="0,0,8,24">
+            <StackPanel>
+                <TextBlock Text="SCENES" Style="{StaticResource PageTitle}" />
+                <TextBlock x:Name="Subtitle" Style="{StaticResource PageSubtitle}" />
+            </StackPanel>
+            <Border Style="{StaticResource SegmentBar}" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Style="{StaticResource Segment}" Content="All" GroupName="filter" IsChecked="True" Checked="OnFilter" Tag="all" />
+                    <RadioButton Style="{StaticResource Segment}" Content="5090 panel" GroupName="filter" Checked="OnFilter" Tag="gpu" />
+                    <RadioButton Style="{StaticResource Segment}" Content="AIO pair" GroupName="filter" Checked="OnFilter" Tag="aio" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Cards -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,0">
+            <ItemsControl x:Name="Cards" ItemTemplate="{StaticResource SceneCard}" Margin="0,0,0,14">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- Details of the selected scene -->
+        <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="6,0,0,0"
+                      Visibility="{Binding Selected, ElementName=Self, Converter={StaticResource VisibleWhen}}">
+            <Border Style="{StaticResource Card}" Width="392" Margin="0,0,8,24" Padding="24,22"
+                    DataContext="{Binding Selected, ElementName=Self}">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="SCENE" Style="{StaticResource Eyebrow}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Border Style="{StaticResource Chip}" Margin="0,0,4,0">
+                                <TextBlock Text="{Binding Id}" FontFamily="{StaticResource Mono}" FontSize="11.5" Foreground="{StaticResource Dim}" />
+                            </Border>
+                            <Button Style="{StaticResource BtnIcon}" Content="&#xE711;" Click="OnCloseDetail" ToolTip="Close" Width="26" Height="26" FontSize="11" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}" FontSize="30" Margin="0,6,0,0" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Description}" Style="{StaticResource PageSubtitle}" FontSize="13.5" Margin="0,4,0,0" LineHeight="19" />
+
+                    <!-- 5090 panel -->
+                    <StackPanel Margin="0,20,0,0" Visibility="{Binding Gpu, Converter={StaticResource VisibleWhen}}">
+                        <TextBlock Text="ASTRAL RTX 5090" Style="{StaticResource ChipText}" Foreground="{StaticResource Faint}" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource Bezel}" Padding="6">
+                            <local:ScenePreview Target="gpu" Scene="{Binding Id}" Gallery="True" Fps="24" Corner="4" />
+                        </Border>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource BtnPrimary}" Content="Show on 5090 now" Click="OnShow" Tag="gpu"
+                                    IsEnabled="{Binding DataContext.IsRunning, ElementName=Self}" />
+                            <Button Grid.Column="2" Style="{StaticResource BtnSecondary}" Content="Add to playlist" Click="OnAdd" Tag="gpu" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- AIO pair -->
+                    <StackPanel Margin="0,22,0,0" Visibility="{Binding Aio, Converter={StaticResource VisibleWhen}}">
+                        <TextBlock Text="RYUJIN AIO  ·  TOP + BOTTOM" Style="{StaticResource ChipText}" Foreground="{StaticResource Faint}" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource Bezel}" Padding="6" HorizontalAlignment="Center">
+                            <local:ScenePreview Target="aio" Scene="{Binding Id}" Gallery="True" Fps="24" Corner="4" Width="230" />
+                        </Border>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource BtnPrimary}" Content="Show on AIO now" Click="OnShow" Tag="aio"
+                                    IsEnabled="{Binding DataContext.IsRunning, ElementName=Self}" />
+                            <Button Grid.Column="2" Style="{StaticResource BtnSecondary}" Content="Add to playlist" Click="OnAdd" Tag="aio" />
+                        </Grid>
+                    </StackPanel>
+
+                    <TextBlock x:Name="Note" Style="{StaticResource Caption}" Margin="0,16,0,0" Foreground="{StaticResource Faint}" />
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

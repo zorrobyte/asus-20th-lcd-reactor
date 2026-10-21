@@ -57,7 +57,7 @@ public sealed class EngineHost : IDisposable
     private readonly DateTime _started = DateTime.UtcNow;
     private TimeSpan _lastCpu;
     private DateTime _lastStatus = DateTime.UtcNow;
-    private string? _game;
+    private string? _game, _lastText;
 
     public string SettingsPath { get; }
 
@@ -118,6 +118,7 @@ public sealed class EngineHost : IDisposable
             FileSystemEventHandler later = (_, _) => _reloadTimer.Change(300, Timeout.Infinite);
             _watcher.Changed += later;
             _watcher.Created += later;
+            _watcher.Deleted += later; // back to the defaults
             _watcher.Renamed += (s, e) => later(s, e);
             _watcher.EnableRaisingEvents = true;
         }
@@ -139,18 +140,32 @@ public sealed class EngineHost : IDisposable
         var s = EngineSettings.Load(SettingsPath, out var error);
         SettingsError = error;
         if (error != null) Console.WriteLine($"settings: {error}; using defaults");
+        try { _lastText = File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath) : null; } catch (IOException) { }
         foreach (var o in _overrides) o.Apply(s, _cli);
         return s.Normalize();
     }
 
-    /// <summary>Re-reads settings.json. A file that doesn't parse keeps the current settings.</summary>
+    /// <summary>Re-reads settings.json if it changed. A file that doesn't parse keeps the current settings.</summary>
     public void Reload()
     {
-        var s = EngineSettings.Load(SettingsPath, out var error);
-        if (error != null)
+        string? text;
+        try { text = File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath) : null; }
+        catch (IOException)
         {
-            SettingsError = error;
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: {error}; keeping the previous settings");
+            _reloadTimer.Change(500, Timeout.Infinite); // still being written
+            return;
+        }
+        lock (_gate)
+        {
+            if (text == _lastText) return; // the app saves and also asks for a reload; the watcher fires too
+            _lastText = text;
+        }
+        EngineSettings s;
+        try { s = text == null ? new EngineSettings() : EngineSettings.FromJson(text); }
+        catch (System.Text.Json.JsonException e)
+        {
+            SettingsError = e.Message;
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: {e.Message}; keeping the previous settings");
             return;
         }
         SettingsError = null;

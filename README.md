@@ -98,7 +98,7 @@ corrupting the picture.
 
 | Option | Default | |
 |---|---|---|
-| `--idle monitor\|theme\|cycle` | `cycle` | What to show when no game runs; `cycle` alternates every 30 s |
+| `--idle monitor\|theme\|cycle` | `cycle` | What to show when no game runs; `cycle` alternates every 30 s (overrides the playlists) |
 | `--scale S` | `0.5` | Frame size relative to 2240x1080 (see [Why half resolution](#why-half-resolution)) |
 | `--fps N` | `24` | Frames per second per screen |
 | `--poll MS` | `250` | Sensor poll interval |
@@ -110,10 +110,60 @@ corrupting the picture.
 | `--bench SECS` | | Run everything except the screens and report CPU time per component |
 | `--frames-debug` | | Print what PresentMon sees and which window is in the foreground |
 | `--send SCREEN CMD JSON` | | Send one command to one screen (`gpu`, `aio-top`, `aio-bottom`) and exit |
+| `--settings PATH` | `%AppData%\Rog20Monitor\settings.json` | Settings written by the control app; flags above that you pass explicitly win over it |
+| `--background` | | No console window; log to `%LocalAppData%\Rog20Monitor\engine.log` (what the scheduled task uses) |
+
+For tests, `ROG20_NO_HID=1` hides every screen and `ROG20_DEMO=1` (or `game`) replaces the sensors and
+PresentMon with synthetic readings; `--bench SECS` with both runs the whole engine, control channel included,
+without touching any hardware.
 
 The daylight schedule is a static sunrise/sunset table for **Kokomo, Indiana**
 ([`Daylight.cs`](windows/Rog20Monitor/Daylight.cs)), in Eastern Standard Time with DST applied at
 lookup. Swap in your own city's numbers if you live elsewhere.
+
+## Control app
+
+`windows/Rog20Control` is a Windows app for the engine: live previews of all three screens, a gallery of
+every scene, a playlist per screen, settings, and the engine's status and log. It runs without admin and lives
+in the notification area.
+
+<p align="center">
+  <img src="docs/rog-edition-20/control-live.png" width="880" alt="Rog20 Control: live previews">
+</p>
+
+| | |
+|---|---|
+| <img src="docs/rog-edition-20/control-scenes.png" width="430"> | <img src="docs/rog-edition-20/control-playlists.png" width="430"> |
+
+```powershell
+cd windows\Rog20Control
+dotnet build -c Release
+.\bin\Release\net10.0-windows\Rog20Control.exe
+```
+
+- **Live** draws each screen in-process with the same Rog20.Core scenes, from the very `ScreenUpdate` lines the
+  engine streams, so the previews match the hardware. "Show now" puts any scene on a screen for a while.
+- **Scenes** lists every registered scene with live thumbnails; **Playlists** rotates scenes per screen (the
+  AIO halves always share one), each with its own game-mode switch.
+- **Settings** are saved to `%AppData%\Rog20Monitor\settings.json`; the engine reloads the file within a second.
+  Scale and native rendering apply when the engine restarts. Without a settings file the engine behaves as
+  before: monitor and theme alternating every 30 s, game mode on.
+- **Start with Windows** registers the engine as the scheduled task `Rog20Monitor` (at logon, highest
+  privileges, `--background`), which takes one UAC prompt; the app itself starts from the Run key.
+
+The app talks to the engine over the named pipe `\\.\pipe\Rog20Monitor.Control`, one JSON line per message
+(`Control.cs`). The pipe only admits the same user, so the elevated engine can take commands from the
+unelevated app without opening anything to other accounts or the network.
+
+### Adding a scene
+
+A scene is one class in `shared/Rog20.Core` (see [`Scenes/ClockScene.cs`](shared/Rog20.Core/Scenes/ClockScene.cs)):
+
+1. Implement `IScene`: a stable `Id`, a `Name`, a one-line `Description`, the `Targets` it supports
+   (`Gpu`, `Aio` or `Both`), and `DrawGpu` (2240x1080) and/or `DrawAio` (2240x2160, top screen above bottom).
+   Use the `Gfx` palette and helpers and keep text at 44 px or larger.
+2. Build. `SceneRegistry` finds the class by reflection: the engine can play it (`settings.json`, "Show now"),
+   the screen app can draw it, and the control app lists it in the gallery and the playlist editor.
 
 ## How it works
 
