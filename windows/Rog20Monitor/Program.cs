@@ -24,12 +24,26 @@ for (int i = 0; i < args.Length; i++)
 int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
 
 using var sensors = new Sensors();
+using var frameStats = new FrameStats();
 var state = new DashboardState();
 state.Push(sensors.Read());
 
+if (args.Contains("--frames-debug"))
+{
+    for (int i = 0; i < 4; i++)
+    {
+        Thread.Sleep(1500);
+        Console.WriteLine(frameStats.Describe());
+    }
+    return;
+}
+
 if (previewDir != null)
 {
-    Thread.Sleep(1000); // throughput sensors need two samples
+    // Throughput sensors need two samples; PresentMon takes a few seconds to deliver frames.
+    var waitUntil = DateTime.UtcNow.AddSeconds(5);
+    do Thread.Sleep(500);
+    while ((state.Game = frameStats.Current()) == null && DateTime.UtcNow < waitUntil);
     state.Push(sensors.Read());
     Directory.CreateDirectory(previewDir);
     foreach (var (name, jpeg) in RenderGpu(state).Concat(RenderAio(state)))
@@ -67,10 +81,12 @@ var sensorLoop = Task.Run(async () =>
     while (!cts.IsCancellationRequested)
     {
         timer.Restart();
+        state.Game = frameStats.Current();
         state.Push(sensors.Read());
         totalMs += timer.Elapsed.TotalMilliseconds;
         if (++reads == 40)
         {
+            frameStats.Trim();
             Console.WriteLine($"sensor read: {totalMs / reads:0.0} ms average");
             totalMs = 0;
             reads = 0;
@@ -127,7 +143,8 @@ List<(string Name, byte[] Jpeg)> RenderGpu(DashboardState st)
 {
     using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH));
     surface.Canvas.Scale(scale);
-    Panels.Gpu(surface.Canvas, st);
+    if (st.Game is { } game) Panels.GameGpu(surface.Canvas, st, game);
+    else Panels.Gpu(surface.Canvas, st);
     using var img = surface.Snapshot();
     return [("gpu", Encode(img))];
 }
@@ -137,7 +154,8 @@ List<(string Name, byte[] Jpeg)> RenderAio(DashboardState st)
 {
     using var surface = SKSurface.Create(new SKImageInfo(frameW, frameH * 2));
     surface.Canvas.Scale(scale);
-    Panels.Aio(surface.Canvas, st);
+    if (st.Game is { } game) Panels.GameAio(surface.Canvas, st, game);
+    else Panels.Aio(surface.Canvas, st);
     using var img = surface.Snapshot();
     byte[]? top = null, bottom = null;
     Parallel.Invoke(

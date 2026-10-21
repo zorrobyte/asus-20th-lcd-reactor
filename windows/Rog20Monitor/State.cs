@@ -31,6 +31,10 @@ public sealed class DashboardState
     public Series GpuPower { get; } = new(HistorySeconds);
     public Series CpuLoad { get; } = new(HistorySeconds);
     public Series NetDown { get; } = new(HistorySeconds);
+    public Series Fps { get; } = new(HistorySeconds);
+
+    /// <summary>Frame stats of the foreground game; null when no game is running.</summary>
+    public GameFrames? Game { get; set; }
 
     // Weight of each new reading in the displayed values; at 4 readings/s this settles in about half a second.
     private const float Smoothing = 0.45f;
@@ -52,6 +56,7 @@ public sealed class DashboardState
         GpuPower.Add(s.GpuPower);
         CpuLoad.Add(s.CpuLoad);
         NetDown.Add(s.NetDown);
+        Fps.Add(Game?.Fps ?? float.NaN);
     }
 
     /// <summary>Pulls every numeric field of <paramref name="next"/> toward <paramref name="prev"/> (exponential smoothing).</summary>
