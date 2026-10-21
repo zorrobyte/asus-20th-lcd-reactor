@@ -20,13 +20,16 @@ using SkiaSharp;
 
 //   Rog20Monitor --brightness-day N / --brightness-night N   screen brightness 0-100 (default 100 / 30)
 //                                fading around sunrise/sunset in Kokomo, IN (static table, Daylight.cs)
+//   Rog20Monitor --native        let screens running the Rog20Screen app draw the scenes themselves
+//                                (full resolution, 60 fps); --apk PATH overrides the bundled APK
 //   Rog20Monitor --off-after MIN screens dark after MIN minutes without keyboard/mouse input (default 15,
 //                                0 = never); they also go dark while the PC is locked or asleep
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
 int fps = 24, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30, offAfterMin = 15;
-bool framesDebug = false;
+bool framesDebug = false, native = false;
+string apkPath = Path.Combine(AppContext.BaseDirectory, "Rog20Screen.apk");
 float scale = 0.5f;
 string idle = "cycle";
 for (int i = 0; i < args.Length; i++)
@@ -37,6 +40,8 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--frames-debug") framesDebug = true;
     else if (args[i] == "--off-after" && i + 1 < args.Length) offAfterMin = Math.Max(0, int.Parse(args[++i]));
     else if (args[i] == "--send" && i + 3 < args.Length) i += 3;
+    else if (args[i] == "--native") native = true;
+    else if (args[i] == "--apk" && i + 1 < args.Length) apkPath = args[++i];
     else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
     else if (args[i] == "--render" && i + 1 < args.Length && args[i + 1] is "gpu" or "cpu") renderMode = args[++i];
@@ -181,32 +186,6 @@ if (benchSecs > 0)
 }
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
-var sensorLoop = Task.Run(async () =>
-{
-    var timer = new Stopwatch();
-    double totalMs = 0;
-    int reads = 0;
-    while (!cts.IsCancellationRequested)
-    {
-        timer.Restart();
-        var game = frameStats.Current();
-        if ((game == null) != (state.Game == null))
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (game == null ? "game mode off" : $"game mode: {game.Name}"));
-        state.Game = game;
-        using (Prof.Measure("sensor.Read (total)")) state.Push(sensors.Read());
-        totalMs += timer.Elapsed.TotalMilliseconds;
-        if (++reads == 40)
-        {
-            frameStats.Trim();
-            Console.WriteLine($"sensor read: {totalMs / reads:0.0} ms average");
-            totalMs = 0;
-            reads = 0;
-        }
-        var wait = TimeSpan.FromMilliseconds(pollMs) - timer.Elapsed;
-        if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ContinueWith(_ => { });
-    }
-});
-
 if (benchSecs == 0)
     Console.WriteLine($"streaming to {string.Join(", ", screens.Keys)} at {fps} fps (Ctrl+C to stop)");
 
@@ -242,18 +221,84 @@ var brightnessLoop = Task.Run(async () =>
     }
 });
 
+// --native: screens running the Rog20Screen app draw the scenes themselves at full resolution and 60 fps;
+// the PC only sends readings. Any screen whose app isn't reachable keeps getting JPEG frames.
+var links = new Dictionary<string, NativeLink>();
+if (native && benchSecs == 0)
+{
+    foreach (var (name, screen) in screens)
+        links[name] = new NativeLink(screen.Serial, name, 47021 + links.Count, apkPath);
+    _ = Task.Run(async () =>
+    {
+        while (!cts.IsCancellationRequested)
+        {
+            Parallel.ForEach(links.Values, l => l.EnsureConnected());
+            await Task.Delay(2000, cts.Token).ContinueWith(_ => { });
+        }
+    });
+}
+bool IsNative(string name) => links.TryGetValue(name, out var l) && l.Connected;
+
+var sensorLoop = Task.Run(async () =>
+{
+    var timer = new Stopwatch();
+    var pcClock = Stopwatch.StartNew();
+    double totalMs = 0, lastT = 0;
+    float spin = 0;
+    int reads = 0;
+    while (!cts.IsCancellationRequested)
+    {
+        timer.Restart();
+        var game = frameStats.Current();
+        if ((game == null) != (state.Game == null))
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (game == null ? "game mode off" : $"game mode: {game.Name}"));
+        state.Game = game;
+        Snapshot snap;
+        using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
+
+        if (links.Count > 0)
+        {
+            // Encode before Push: Push smooths the snapshot in place, and the screens smooth it themselves.
+            double t = pcClock.Elapsed.TotalSeconds;
+            float rate = Panels.ReactorSpinRate(snap);
+            spin += (float)(t - lastT) * rate;
+            lastT = t;
+            var (dx, dy) = Scenes.PixelShift(DateTime.UtcNow.TimeOfDay.TotalSeconds);
+            string line = Wire.Encode(new ScreenUpdate
+            {
+                T = t, Scene = power is { Active: false } ? "black" : SceneNow(state), Now = snap, Game = game,
+                ShiftX = dx, ShiftY = dy, Spin = spin, SpinRate = rate,
+            });
+            foreach (var l in links.Values) l.Send(line);
+        }
+        state.Push(snap);
+
+        totalMs += timer.Elapsed.TotalMilliseconds;
+        if (++reads == 40)
+        {
+            frameStats.Trim();
+            Console.WriteLine($"sensor read: {totalMs / reads:0.0} ms average");
+            totalMs = 0;
+            reads = 0;
+        }
+        var wait = TimeSpan.FromMilliseconds(pollMs) - timer.Elapsed;
+        if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ContinueWith(_ => { });
+    }
+});
+
 // The GPU panel and the AIO pair run independent render/send loops so their work overlaps.
 var loops = new[]
 {
-    StreamLoop("gpu", () => RenderGpu(state)),
-    StreamLoop("aio", () => RenderAio(state)),
+    StreamLoop("gpu", ["gpu"], () => RenderGpu(state)),
+    StreamLoop("aio", ["aio-top", "aio-bottom"], () => RenderAio(state)),
 };
 await Task.WhenAll(loops);
 await sensorLoop;
+foreach (var l in links.Values) l.Dispose();
 foreach (var s in screens.Values) s.Dispose();
 return 0;
 
-Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => Task.Run(async () =>
+Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] Jpeg)>> render) => Task.Run(async () =>
 {
     var frameTime = TimeSpan.FromSeconds(1.0 / fps);
     var clock = Stopwatch.StartNew();
@@ -262,11 +307,17 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
     int frameCount = 0;
     while (!cts.IsCancellationRequested)
     {
+        if (targets.All(IsNative))
+        {
+            // Every screen of this loop draws for itself; nothing to render here.
+            await Task.Delay(500, cts.Token).ContinueWith(_ => { });
+            continue;
+        }
         if (power is { Active: false })
         {
             // A black frame keeps the OLED pixels off; without frames the screens play their standby video.
-            foreach (var name in label == "gpu" ? ["gpu"] : new[] { "aio-top", "aio-bottom" })
-                if (screens.TryGetValue(name, out var screen)) screen.Send(blackFrame);
+            foreach (var name in targets)
+                if (!IsNative(name) && screens.TryGetValue(name, out var screen)) screen.Send(blackFrame);
             await Task.Delay(1000, cts.Token).ContinueWith(_ => { });
             continue;
         }
@@ -276,7 +327,7 @@ Task StreamLoop(string label, Func<List<(string Name, byte[] Jpeg)>> render) => 
         var rendered = clock.Elapsed;
         Parallel.ForEach(frames, f =>
         {
-            if (screens.TryGetValue(f.Name, out var screen)) screen.Send(f.Jpeg);
+            if (!IsNative(f.Name) && screens.TryGetValue(f.Name, out var screen)) screen.Send(f.Jpeg);
         });
         renderMs += (rendered - start).TotalMilliseconds;
         sendMs += (clock.Elapsed - rendered).TotalMilliseconds;

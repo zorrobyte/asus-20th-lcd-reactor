@@ -34,6 +34,9 @@ public sealed class AsusScreen : IDisposable
 
     public string Name { get; }
 
+    /// <summary>USB serial number; the same serial identifies the screen to ADB.</summary>
+    public string Serial => _serial;
+
     public AsusScreen(string name, string serial)
     {
         Name = name;

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Rog20.Core")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e347ab85ad58a39aa7b2a4efe6f102cc09f4791b")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+759be02108c3a1eb9668434d28e36a7a362283ee")]
 [assembly: System.Reflection.AssemblyProductAttribute("Rog20.Core")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Rog20.Core")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
