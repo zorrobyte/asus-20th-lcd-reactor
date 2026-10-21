@@ -101,6 +101,24 @@ app's gallery or playlists.
 | **Silicon City** (AIO): one tower per thread, two districts for the two CCDs, traffic with total load | <img src="docs/scenes/city-aio.gif" width="230"> |
 | **Coolant Loop** (AIO): a 3D cutaway of the Ryujin loop, coolant colour by CPU temperature, fans and pump at real speeds | <img src="docs/scenes/coolant3d-aio.gif" width="230"> |
 
+### Memes (still driven by real sensors)
+
+Original art drawn in code; the catchphrases are the internet's. The numbers are always the real ones.
+
+| 5090 panel | |
+|---|---|
+| **Over 9000**: a power-level scanner (board watts × 20, calibrated against absolutely nothing) that cracks when it passes 9000 | <img src="docs/scenes/meme-9000-gpu.gif" width="420"> |
+| **Can It Run Crysis?**: an answer engine scans load, clock, VRAM, temperature and headroom and stamps a verdict; in game, "it's running *that* at 139 fps. So… yes." | <img src="docs/scenes/meme-crysis-gpu.gif" width="420"> |
+| **Spicy Connector**: a nervous 12V-2x6 plug glowing with board power, a spice-o-meter and a pre-flight checklist (board power only, not a connector sensor) | <img src="docs/scenes/meme-connector-gpu.gif" width="420"> |
+| **Unlimited Power**: lightning that grows with % of the power limit until "UNLIMITED POWER!!!" (it is, in fact, limited) | <img src="docs/scenes/meme-power-gpu.gif" width="420"> |
+| **RGB = More FPS**: the rainbow speeds up with load and adds a scientifically verified bonus to your frame rate | <img src="docs/scenes/meme-rgb-gpu.gif" width="420"> |
+
+| Ryujin AIO | | | |
+|---|---|---|---|
+| **This Is Fine**: a mug in a bowler hat, sipping coffee while the room burns with CPU temperature | <img src="docs/scenes/meme-fine-aio.gif" width="230"> | **Download More RAM**: a retro download dialog fetching RAM from the cloud, urged on by real memory use | <img src="docs/scenes/meme-ram-aio.gif" width="230"> |
+| **Stonks**: $CPU as a candlestick chart, analyst ratings and a STONKS / NOT STONKS verdict | <img src="docs/scenes/meme-stonks-aio.gif" width="230"> | **Task Failed Successfully**: absurd error dialogs built from live readings, clicked away one by one | <img src="docs/scenes/meme-errors-aio.gif" width="230"> |
+| **Fans Go Brrr**: the pump and radiator fans as cartoon machines; the BRRR is the gauge | <img src="docs/scenes/meme-brrr-aio.gif" width="230"> | | |
+
 ## Hardware
 
 Each screen is a small Android 13 computer (Rockchip RK3562, 2240x1080 at 60 Hz, 320 dpi) that shows up
