@@ -50,6 +50,11 @@ public sealed class EngineHost : IDisposable
     private readonly Timer _reloadTimer, _statusTimer;
     private readonly ControlServer _control = new();
     private readonly object _gate = new();
+    private readonly object _reloadGate = new(); // one Reload at a time: the watcher timer and "reload" commands race
+    private readonly object _pinsGate = new(); // pins.json writes in command order, one at a time
+    private readonly object _statusGate = new(); // Status() samples CPU and frame counters: timer and greeting both call it
+    private int _readRetries;
+    private bool _missingSeen;
     private readonly Dictionary<string, (string Scene, DateTime? Until)> _shown = [];
     private readonly Dictionary<string, TimeSpan> _offsets = [];
     private readonly string _pinsPath; // pins.json next to settings.json: owned by the engine, so the app's saves of settings.json can't clobber it
@@ -110,8 +115,9 @@ public sealed class EngineHost : IDisposable
         Console.WriteLine($"settings: {SettingsPath}" + (File.Exists(SettingsPath) ? "" : " (not found; using defaults)") +
                           (_overrides.Length > 0 ? $"; command line overrides {string.Join(", ", _overrides.Select(o => o.Name))}" : ""));
 
-        _reloadTimer = new Timer(_ => Reload());
-        _statusTimer = new Timer(_ => SendStatus());
+        // Timer callbacks run on the thread pool, where an escaping exception ends the engine.
+        _reloadTimer = new Timer(_ => { try { Reload(); } catch (Exception e) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: reload failed: {e.Message}"); } });
+        _statusTimer = new Timer(_ => { try { SendStatus(); } catch (Exception e) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} status: {e.Message}"); } });
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
@@ -120,7 +126,11 @@ public sealed class EngineHost : IDisposable
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
             };
             // Editors and our own atomic save fire several events per save; settle for 300 ms before reading.
-            FileSystemEventHandler later = (_, _) => _reloadTimer.Change(300, Timeout.Infinite);
+            FileSystemEventHandler later = (_, _) =>
+            {
+                try { _reloadTimer.Change(300, Timeout.Infinite); }
+                catch (ObjectDisposedException) { } // shutting down
+            };
             _watcher.Changed += later;
             _watcher.Created += later;
             _watcher.Deleted += later; // back to the defaults
@@ -142,10 +152,22 @@ public sealed class EngineHost : IDisposable
 
     private EngineSettings Load()
     {
-        var s = EngineSettings.Load(SettingsPath, out var error);
-        SettingsError = error;
-        if (error != null) Console.WriteLine($"settings: {error}; using defaults");
-        try { _lastText = File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath) : null; } catch (IOException) { }
+        // Read once: parse and remember the same text, so a save between two reads can't be missed by Reload().
+        string? text = null;
+        EngineSettings s;
+        try
+        {
+            text = File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath) : null;
+            s = text == null ? new EngineSettings() : EngineSettings.FromJson(text);
+            SettingsError = null;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            SettingsError = e.Message;
+            Console.WriteLine($"settings: {SettingsPath}: {e.Message}; using defaults");
+            s = new EngineSettings();
+        }
+        _lastText = text;
         foreach (var o in _overrides) o.Apply(s, _cli);
         return s.Normalize();
     }
@@ -153,31 +175,48 @@ public sealed class EngineHost : IDisposable
     /// <summary>Re-reads settings.json if it changed. A file that doesn't parse keeps the current settings.</summary>
     public void Reload()
     {
-        string? text;
-        try { text = File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath) : null; }
-        catch (IOException)
+        lock (_reloadGate) // read, parse and publish in one step, so an older read can't overwrite a newer one
         {
-            _reloadTimer.Change(500, Timeout.Infinite); // still being written
-            return;
-        }
-        lock (_gate)
-        {
+            string? text;
+            try { text = File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath) : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Still being written or replaced (Windows reports a file mid-replace as access denied, too): try again.
+                if (++_readRetries > 20)
+                {
+                    _readRetries = 0;
+                    SettingsError = e.Message;
+                    Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: can't read {SettingsPath}: {e.Message}; keeping the previous settings");
+                }
+                else _reloadTimer.Change(500, Timeout.Infinite);
+                return;
+            }
+            _readRetries = 0;
+            if (text == null && _lastText != null && !_missingSeen)
+            {
+                // Some editors save by deleting and rewriting. Only fall back to the defaults if the file stays gone.
+                _missingSeen = true;
+                _reloadTimer.Change(1000, Timeout.Infinite);
+                return;
+            }
+            _missingSeen = false;
             if (text == _lastText) return; // the app saves and also asks for a reload; the watcher fires too
             _lastText = text;
+            EngineSettings s;
+            try { s = text == null ? new EngineSettings() : EngineSettings.FromJson(text); }
+            catch (JsonException e)
+            {
+                SettingsError = e.Message;
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: {SettingsPath}: {e.Message}; keeping the previous settings");
+                return;
+            }
+            SettingsError = null;
+            foreach (var o in _overrides) o.Apply(s, _cli);
+            Settings = s.Normalize();
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings reloaded");
+            try { Changed?.Invoke(Settings); }
+            catch (Exception e) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: applying them failed: {e.Message}"); }
         }
-        EngineSettings s;
-        try { s = text == null ? new EngineSettings() : EngineSettings.FromJson(text); }
-        catch (System.Text.Json.JsonException e)
-        {
-            SettingsError = e.Message;
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings: {e.Message}; keeping the previous settings");
-            return;
-        }
-        SettingsError = null;
-        foreach (var o in _overrides) o.Apply(s, _cli);
-        Settings = s.Normalize();
-        Console.WriteLine($"{DateTime.Now:HH:mm:ss} settings reloaded");
-        Changed?.Invoke(Settings);
     }
 
     /// <summary>Starts the control channel and the once-a-second status report.</summary>
@@ -190,7 +229,7 @@ public sealed class EngineHost : IDisposable
             .. LogBacklog().Select(l => new ControlMessage { Type = "log", Text = l }),
         ];
         _control.Start();
-        _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
+        using (var self = Process.GetCurrentProcess()) _lastCpu = self.TotalProcessorTime;
         _statusTimer.Change(1000, 1000);
     }
 
@@ -203,11 +242,12 @@ public sealed class EngineHost : IDisposable
         var screen = Settings.For(target);
         string scene, source;
         double left = 0;
+        bool screensOn = ScreensOn(); // takes ScreenPower's lock, which can be held across a slow HID write: not under _gate
         lock (_gate)
         {
             _game = game?.Name;
             if (_shown.TryGetValue(target, out var shown) && shown.Until < DateTime.UtcNow) _shown.Remove(target);
-            if (!ScreensOn()) (scene, source) = ("black", "off");
+            if (!screensOn) (scene, source) = ("black", "off");
             else if (_shown.TryGetValue(target, out shown))
                 (scene, source, left) = (shown.Scene, "override", shown.Until is { } u ? (u - DateTime.UtcNow).TotalSeconds : 0);
             else if (game != null && screen.GameAuto) (scene, source) = ("game", "game");
@@ -261,10 +301,13 @@ public sealed class EngineHost : IDisposable
     /// </summary>
     private void SavePins()
     {
-        Dictionary<string, string> pins;
-        lock (_gate) pins = _shown.Where(kv => kv.Value.Until == null).ToDictionary(kv => kv.Key, kv => kv.Value.Scene);
+        // Commands from two clients run on different threads: snapshot and write under one lock, or the older
+        // snapshot can land last (and both would fight over the same .tmp file).
+        lock (_pinsGate)
         try
         {
+            Dictionary<string, string> pins;
+            lock (_gate) pins = _shown.Where(kv => kv.Value.Until == null).ToDictionary(kv => kv.Key, kv => kv.Value.Scene);
             if (pins.Count == 0) { File.Delete(_pinsPath); return; }
             string tmp = _pinsPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true }));
@@ -335,8 +378,15 @@ public sealed class EngineHost : IDisposable
 
     private EngineStatus Status()
     {
+        // The status timer and each new client's greeting both land here; the CPU and frame counters are deltas.
+        lock (_statusGate) return StatusLocked();
+    }
+
+    private EngineStatus StatusLocked()
+    {
         var now = DateTime.UtcNow;
-        var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+        using var self = Process.GetCurrentProcess(); // else a handle per call until the finalizer runs
+        var cpu = self.TotalProcessorTime;
         double wall = Math.Max((now - _lastStatus).TotalSeconds, 0.001);
         float cpuPct = (float)((cpu - _lastCpu).TotalSeconds / wall / Environment.ProcessorCount * 100);
         (_lastCpu, _lastStatus) = (cpu, now);
@@ -389,7 +439,8 @@ public sealed class EngineHost : IDisposable
         {
             _log.Enqueue(line);
             if (_log.Count > 300) _log.Dequeue();
-            try { _logFile?.WriteLine(line); } catch (IOException) { }
+            try { _logFile?.WriteLine(line); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { } // the latter: late output at shutdown
         }
         _control.Broadcast(new ControlMessage { Type = "log", Text = line });
     }
@@ -442,6 +493,6 @@ public sealed class EngineHost : IDisposable
         _reloadTimer.Dispose();
         _statusTimer.Dispose();
         _control.Dispose();
-        _logFile?.Dispose();
+        lock (_log) _logFile?.Dispose();
     }
 }
