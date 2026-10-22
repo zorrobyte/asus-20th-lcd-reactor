@@ -58,7 +58,7 @@ public static class SelfTest
         Check("empty playlist gives nothing", Playlist.At([], at).Entry == null);
 
         // Settings
-        Check("defaults: brightness 100/30, off after 15, 24 fps, scale 0.5, game auto",
+        Check("defaults: brightness 100/30, never off, 24 fps, scale 0.5, game auto",
             defaults is { BrightnessDay: 100, BrightnessNight: 30, OffAfterMinutes: 0, Fps: 24, Scale: 0.5f, PixelShift: true, Native: false }
             && defaults.Gpu.GameAuto && defaults.Aio.GameAuto);
         var round = EngineSettings.FromJson(defaults.ToJson());
@@ -66,6 +66,26 @@ public static class SelfTest
         var clamped = EngineSettings.FromJson("""{ "fps": 99, "brightnessDay": -5, "gpu": { "playlist": [ { "scene": "clock", "seconds": 1 } ] } }""");
         Check("out-of-range values are clamped", clamped is { Fps: 30, BrightnessDay: 0 } && clamped.Gpu.Playlist[0].Seconds == EngineSettings.MinSeconds);
         Check("missing sections get defaults", EngineSettings.FromJson("{}").Aio.Playlist.Count == 2);
+
+        // Game vs pin
+        Check("GameBeatsPin is off by default", !defaults.Gpu.GameBeatsPin && !defaults.Aio.GameBeatsPin);
+        var beats = EngineSettings.FromJson("""{ "gpu": { "gameBeatsPin": true } }""");
+        Check("GameBeatsPin reads from JSON and round-trips", beats.Gpu.GameBeatsPin && !beats.Aio.GameBeatsPin
+            && EngineSettings.FromJson(beats.ToJson()).Gpu.GameBeatsPin && beats.ToJson().Contains("\"gameBeatsPin\": true"));
+        Check("missing gameBeatsPin stays off", !EngineSettings.FromJson("""{ "gpu": { "gameAuto": true } }""").Gpu.GameBeatsPin);
+        // Priority: screens dark > timed show-now > pin (unless GameBeatsPin) > game > playlist.
+        // Pick(screensOn, timed, pinned, game, gameAuto, gameBeatsPin)
+        Check("priority: dark beats everything", ScenePriority.Pick(false, true, true, true, true, true) == SceneSource.Off);
+        Check("priority: timed beats pin and game", ScenePriority.Pick(true, true, true, true, true, true) == SceneSource.Timed);
+        Check("priority: pin beats game by default", ScenePriority.Pick(true, false, true, true, true, false) == SceneSource.Pin);
+        Check("priority: game beats pin with GameBeatsPin", ScenePriority.Pick(true, false, true, true, true, true) == SceneSource.Game);
+        Check("priority: GameBeatsPin needs game mode on and a game",
+            ScenePriority.Pick(true, false, true, true, false, true) == SceneSource.Pin
+            && ScenePriority.Pick(true, false, true, false, true, true) == SceneSource.Pin);
+        Check("priority: game beats playlist, playlist is last",
+            ScenePriority.Pick(true, false, false, true, true, false) == SceneSource.Game
+            && ScenePriority.Pick(true, false, false, true, false, false) == SceneSource.Playlist
+            && ScenePriority.Pick(true, false, false, false, true, false) == SceneSource.Playlist);
 
         // Durations typed into the playlist editor
         Check("duration parsing", EntryModel.ParseDuration("90") == 90 && EntryModel.ParseDuration("2m") == 120
