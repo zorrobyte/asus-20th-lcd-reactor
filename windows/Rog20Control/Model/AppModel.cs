@@ -318,7 +318,10 @@ public sealed class AppModel : Observable
 
     public string ScaleDetail => $"{(int)Math.Round(2240 * Settings.Scale)} × {(int)Math.Round(1080 * Settings.Scale)} JPEG per screen";
 
-    public string SaveText { get => _saveText; private set => Set(ref _saveText, value); }
+    public string SaveText { get => _saveText; private set { if (Set(ref _saveText, value)) Raise(nameof(SaveFailed)); } }
+
+    /// <summary>The last save failed; the pages colour the status red.</summary>
+    public bool SaveFailed => _saveText.StartsWith("Couldn't save");
 
     private void RaiseSettings() => Raise(nameof(BrightnessDay), nameof(BrightnessNight), nameof(OffAfterMinutes), nameof(OffAfterText),
         nameof(Fps), nameof(PixelShift), nameof(Native), nameof(ScaleText), nameof(ScaleDetail), nameof(SettingsPathText));

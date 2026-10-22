@@ -27,8 +27,8 @@
                     <TextBlock Text="SETTINGS" Style="{StaticResource PageTitle}" />
                     <TextBlock Text="Saved to settings.json; the engine picks changes up within a second." Style="{StaticResource PageSubtitle}" />
                 </StackPanel>
-                <TextBlock Text="{Binding SaveText}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                           Foreground="{StaticResource Faint}" />
+                <TextBlock Text="{Binding SaveText}" Style="{StaticResource SaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                           MaxWidth="360" TextTrimming="CharacterEllipsis" ToolTip="{Binding SaveText}" />
             </Grid>
 
             <!-- Warnings -->
@@ -134,10 +134,14 @@
                             <Border Margin="0,16,0,0" Padding="14,10" CornerRadius="10" Background="{StaticResource GoldWash}"
                                     Visibility="{Binding RestartNeeded, Converter={StaticResource VisibleWhen}}">
                                 <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Text="Scale and native rendering apply when the engine restarts." Style="{StaticResource Caption}"
-                                               Foreground="{StaticResource Text}" VerticalAlignment="Center" Margin="0,0,120,0" />
-                                    <Button Style="{StaticResource BtnPrimary}" Content="Restart engine" Command="{Binding RestartEngine}"
-                                            HorizontalAlignment="Right" Padding="12,6" />
+                                               Foreground="{StaticResource Text}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                                    <Button Grid.Column="1" Style="{StaticResource BtnPrimary}" Content="Restart engine" Command="{Binding RestartEngine}"
+                                            Padding="12,6" ToolTip="Quits the engine and starts it again" />
                                 </Grid>
                             </Border>
                             <TextBlock Text="Scale and native rendering apply at the engine's next start." Style="{StaticResource Caption}"
