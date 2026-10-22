@@ -18,12 +18,24 @@
     <SolidColorBrush x:Key="GoldWash2" Color="#2EE5B544" />
     <SolidColorBrush x:Key="Text" Color="#F4F2EE" />
     <SolidColorBrush x:Key="Dim" Color="#8F8D99" />
-    <SolidColorBrush x:Key="Faint" Color="#5C5A66" />
+    <SolidColorBrush x:Key="Faint" Color="#6D6B78" />
     <SolidColorBrush x:Key="OnGold" Color="#0B0A08" />
     <SolidColorBrush x:Key="Ok" Color="#57D19A" />
     <SolidColorBrush x:Key="Warn" Color="#E5B544" />
     <SolidColorBrush x:Key="Bad" Color="#FF5A4F" />
     <SolidColorBrush x:Key="Cool" Color="#3FC1FF" />
+
+    <!-- Keyboard focus ring (shown for Tab/arrow navigation only, never after a mouse click). -->
+    <Style x:Key="FocusRing">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Rectangle Margin="-2" RadiusX="9" RadiusY="9" Stroke="{StaticResource Gold}" StrokeThickness="1.5"
+                               SnapsToDevicePixels="True" IsHitTestVisible="False" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <LinearGradientBrush x:Key="GoldGlow" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#22E5B544" Offset="0" />
@@ -118,7 +130,7 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Padding" Value="16,8" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
@@ -234,7 +246,7 @@
     <Style x:Key="NavItem" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Margin" Value="12,2" />
         <Setter Property="Template">
             <Setter.Value>
@@ -280,7 +292,7 @@
     <Style x:Key="Segment" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Template">
@@ -306,7 +318,7 @@
     <!-- ============================================================ switch (CheckBox) -->
     <Style x:Key="Switch" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Foreground" Value="{StaticResource Text}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Template">
@@ -387,7 +399,7 @@
     </Style>
     <Style TargetType="Slider">
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="IsMoveToPointEnabled" Value="True" />
         <Setter Property="IsSnapToTickEnabled" Value="True" />
         <Setter Property="TickFrequency" Value="1" />
