@@ -59,6 +59,13 @@ public sealed class GodotHost : IDisposable
     private void Tick()
     {
         if (_godot == null || _projects == null) return;
+        // A timer callback: an exception escaping it (the import's Process.Start, a socket error) would end the engine.
+        try { TickLocked(); }
+        catch (Exception e) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} [godot] {e.GetType().Name}: {e.Message}"); }
+    }
+
+    private void TickLocked()
+    {
         lock (_gate)
         {
             if (_disposed) return;
