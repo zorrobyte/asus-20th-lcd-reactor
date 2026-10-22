@@ -21,10 +21,30 @@ public sealed class ScreenSettings
     public bool GameAuto { get; set; } = true;
 
     /// <summary>
-    /// Let the game scene replace a pinned scene (a "show until resumed" override) while a game is in front;
-    /// the pin comes back when the game closes. Off: a pin holds through games. Needs <see cref="GameAuto"/>.
+    /// Let game mode replace a pinned scene (a "show now" with no expiry) while a game is in the foreground.
+    /// Off by default: a pin wins. Needs <see cref="GameAuto"/>; timed "show now" overrides always win.
     /// </summary>
     public bool GameBeatsPin { get; set; }
+}
+
+/// <summary>Where a screen's scene comes from, highest priority first.</summary>
+public enum SceneSource { Off, Timed, Pin, Game, Playlist }
+
+/// <summary>The scene priority rule, kept free of state so it can be tested without hardware.</summary>
+public static class ScenePriority
+{
+    /// <summary>
+    /// Screens dark, then a timed "show now", then a pin (unless <paramref name="gameBeatsPin"/> and a game is
+    /// in front with <paramref name="gameAuto"/> on), then the game, then the playlist.
+    /// </summary>
+    public static SceneSource Pick(bool screensOn, bool timedOverride, bool pinned, bool game, bool gameAuto, bool gameBeatsPin)
+    {
+        bool gameWins = game && gameAuto;
+        if (!screensOn) return SceneSource.Off;
+        if (timedOverride) return SceneSource.Timed;
+        if (pinned && !(gameWins && gameBeatsPin)) return SceneSource.Pin;
+        return gameWins ? SceneSource.Game : SceneSource.Playlist;
+    }
 }
 
 /// <summary>

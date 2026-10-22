@@ -235,7 +235,7 @@ public sealed class EngineHost : IDisposable
 
     /// <summary>
     /// The scene <paramref name="target"/> ("gpu" or "aio") shows now: black while the screens are dark, else a
-    /// scene the app asked for, else the game, else the playlist.
+    /// timed "show now", else a pin (unless GameBeatsPin and a game is up), else the game, else the playlist.
     /// </summary>
     public string SceneFor(string target, GameFrames? game)
     {
@@ -247,11 +247,13 @@ public sealed class EngineHost : IDisposable
         {
             _game = game?.Name;
             if (_shown.TryGetValue(target, out var shown) && shown.Until < DateTime.UtcNow) _shown.Remove(target);
-            if (!screensOn) (scene, source) = ("black", "off");
-            else if (_shown.TryGetValue(target, out shown)
-                     && !(game != null && screen.GameAuto && screen.GameBeatsPin && shown.Until == null))
+            bool has = _shown.TryGetValue(target, out shown);
+            var pick = ScenePriority.Pick(screensOn, has && shown.Until != null, has && shown.Until == null,
+                game != null, screen.GameAuto, screen.GameBeatsPin);
+            if (pick == SceneSource.Off) (scene, source) = ("black", "off");
+            else if (pick is SceneSource.Timed or SceneSource.Pin)
                 (scene, source, left) = (shown.Scene, "override", shown.Until is { } u ? (u - DateTime.UtcNow).TotalSeconds : 0);
-            else if (game != null && screen.GameAuto) (scene, source) = ("game", "game");
+            else if (pick == SceneSource.Game) (scene, source) = ("game", "game");
             else
             {
                 _offsets.TryGetValue(target, out var offset);
