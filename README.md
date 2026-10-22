@@ -175,9 +175,12 @@ corrupting the picture.
 | `--off-after MIN` | `0` | Screens also go dark after this long without keyboard/mouse input; `0` = off. They always go dark while Windows has the monitor off, and while the PC is locked or asleep |
 | `--render gpu\|cpu` | `gpu` | Draw on the AMD iGPU (falls back to CPU if it's unavailable) |
 | `--jpeg turbo\|skia` | `turbo` | JPEG encoder |
+| `--native` | off | Let screens running the Rog20Screen app draw for themselves (shelved, see below; `--apk PATH` overrides the bundled APK) |
 | `--preview DIR` | | Render every screen once to `DIR` as JPEG and exit |
+| `--preview-scene ID DIR` | | Render one scene to `DIR` as full-resolution PNGs and exit; `--preview-anim SECS` adds a frame sequence (see [Adding a scene](#adding-a-scene)) |
 | `--bench SECS` | | Run everything except the screens and report CPU time per component |
-| `--frames-debug` | | Print what PresentMon sees and which window is in the foreground |
+| `--frames-debug` | | Print what PresentMon sees (frames per second, present mode and "looks like a game" per process) and which window is in the foreground; use it when game mode doesn't trigger |
+| `--list-sensors` | | Print every sensor LibreHardwareMonitor finds and exit |
 | `--send SCREEN CMD JSON` | | Send one command to one screen (`gpu`, `aio-top`, `aio-bottom`) and exit |
 | `--settings PATH` | `%AppData%\Rog20Monitor\settings.json` | Settings written by the control app; flags above that you pass explicitly win over it |
 | `--background` | | No console window; log to `%LocalAppData%\Rog20Monitor\engine.log` (what the scheduled task uses) |
@@ -185,7 +188,44 @@ corrupting the picture.
 
 For tests, `ROG20_NO_HID=1` hides every screen and `ROG20_DEMO=1` (or `game`) replaces the sensors and
 PresentMon with synthetic readings; `--bench SECS` with both runs the whole engine, control channel included,
-without touching any hardware.
+without touching any hardware. `ROG20_SETTINGS=PATH` points the engine (and the control app) at another
+settings file; a test instance should always set it so it can't read or write the real one.
+
+### What decides the scene
+
+Each target (`gpu`, `aio`) picks its scene in this order, first match wins:
+
+1. **Screens dark**: the PC is locked or asleep, Windows turned the monitor off, or `offAfterMinutes` of idle has passed. Black.
+2. **A timed "show now"** from the control app. Ends by itself, never survives a restart.
+3. **A pin**: a "show now" with no end ("pin one scene" in the Playlists page). Kept across engine restarts and
+   reboots in `pins.json` next to `settings.json` (the engine owns that file; "resume" clears it). Skipped when
+   the screen's `gameBeatsPin` is on and a game is in front.
+4. **Game mode**: a game is in the foreground and the screen's `gameAuto` is on.
+5. **The playlist**, by the wall clock.
+
+A pin beats game mode unless `gameBeatsPin` is on, which is why "game mode doesn't trigger" on a pinned screen
+is expected (see Troubleshooting).
+
+### settings.json
+
+The control app writes `%AppData%\Rog20Monitor\settings.json`; the engine reloads it within a second, and
+a missing file means the defaults below. Hand edits work too (comments and trailing commas are fine, bad
+values are clamped, a file that doesn't parse is ignored and the error shows in the app).
+
+| Field | Default | |
+|---|---|---|
+| `gpu`, `aio` | | Per screen (the AIO's two halves share one): see below |
+| `gpu.playlist`, `aio.playlist` | monitor 30 s, then `warp` (GPU) or `dial` (AIO) 30 s | List of `{ "scene": id, "seconds": 3-86400, "enabled": true }`, played by the wall clock |
+| `gpu.gameAuto`, `aio.gameAuto` | `true` | Switch to the game scene while a game is in front |
+| `gpu.gameBeatsPin`, `aio.gameBeatsPin` | `false` | Let game mode replace a pinned scene (needs `gameAuto`) |
+| `brightnessDay`, `brightnessNight` | `100`, `30` | 0-100, faded around sunrise and sunset |
+| `offAfterMinutes` | `0` | Idle minutes before the screens go dark; `0` = only with the monitor, lock or sleep |
+| `fps` | `24` | 1-30, per screen |
+| `scale` | `0.5` | 0.25-1, frame size relative to 2240x1080. Applies after an engine restart |
+| `native` | `false` | Screens draw for themselves. Applies after an engine restart |
+| `pixelShift` | `true` | The slow ±14 px OLED shift |
+
+Command-line flags that you pass explicitly win over the file (the app lists them as overrides).
 
 The daylight schedule is a static sunrise/sunset table for **Kokomo, Indiana**
 ([`Daylight.cs`](windows/Rog20Monitor/Daylight.cs)), in Eastern Standard Time with DST applied at
@@ -214,7 +254,8 @@ dotnet build -c Release
 - **Live** draws each screen in-process with the same Rog20.Core scenes, from the very `ScreenUpdate` lines the
   engine streams, so the previews match the hardware. "Show now" puts any scene on a screen for a while.
 - **Scenes** lists every registered scene with live thumbnails; **Playlists** rotates scenes per screen (the
-  AIO halves always share one), each with its own game-mode switch.
+  AIO halves always share one), each with its own game-mode switch. Clicking a row switches to it now; pinning
+  a scene turns the playlist off for that screen.
 - **Settings** are saved to `%AppData%\Rog20Monitor\settings.json`; the engine reloads the file within a second.
   Scale and native rendering apply when the engine restarts. Without a settings file the engine behaves as
   before: monitor and theme alternating every 30 s, game mode on.
@@ -232,6 +273,23 @@ open ADB problem.
 The app talks to the engine over the named pipe `\\.\pipe\Rog20Monitor.Control`, one JSON line per message
 (`Control.cs`). The pipe only admits the same user, so the elevated engine can take commands from the
 unelevated app without opening anything to other accounts or the network.
+
+| Direction | `type` | |
+|---|---|---|
+| Engine to app | `hello` | Once on connect: engine status plus the recent log |
+| | `log` | One line of engine output |
+| | `status` | Every second: version, screens found, CPU use, the game, brightness, and per target the scene, its source (`playlist`, `game`, `override`, `off`) and seconds left |
+| | `update` | Per target at every sensor read: the exact `ScreenUpdate` line the previews draw from |
+| App to engine | `show` | `target`, `scene`, `seconds`: that scene for a while; `seconds` 0 pins it |
+| | `goto` | `target`, `index`: jump to a playlist entry (clears any override) |
+| | `resume` | `target` (or all): drop the override or pin, back to the playlist |
+| | `reload` | Re-read `settings.json` now |
+| | `quit` | Exit cleanly (what `--quit` sends) |
+
+The app's own checks run with `ROG20_DEMO=1 Rog20Control --selftest OUT.txt [--task NAME]`: scene registry and
+drawing, playlists, settings (including `gameBeatsPin`), the scene-priority rule, duration parsing and the
+scheduled-task XML, written as PASS/FAIL lines to `OUT.txt` with the failure count as the exit code. It needs
+no screens and no engine; `--task` also registers and deletes a throwaway scheduled task of that name.
 
 ### Adding a scene
 
@@ -280,7 +338,7 @@ as one 2240x2160 canvas and split, so artwork can cross the seam.
 | Path | What happens |
 |---|---|
 | Sensors | 4 reads/s for CPU, GPU, fans and memory; drive temperatures every 5 s; values smoothed so numbers don't jitter |
-| Game detection | The foreground process becomes "the game" once it presents at least 20 fps **and** looks like a game: Windows already lists it as one (Game Bar's `HKCU\System\GameConfigStore`), it's installed in a game store's library (Steam, Epic, GOG, Xbox, EA, Ubisoft, ...), or it owns the display (PresentMon `Hardware: Independent/Legacy Flip`, i.e. fullscreen or borderless). That keeps continuously animating desktop apps such as Fan Control out. It stays the game until it has been unfocused or idle for 3 s |
+| Game detection | The foreground process becomes "the game" once it presents at least 20 fps **and** looks like a game: Windows already lists it as one (Game Bar's `HKCU\System\GameConfigStore`), it's installed in a game store's library (Steam, Epic, GOG, Xbox, EA, Ubisoft, ...), or it owns the display (PresentMon `Hardware: Independent/Legacy Flip`, i.e. fullscreen or borderless). That keeps continuously animating desktop apps such as Fan Control (and a short list of browsers, Discord, Explorer and the like) out. Exe paths are read without opening the process, so anti-cheat games count too. It stays the game until it has been unfocused or idle for 3 s. Needs PresentMon and admin rights; a pinned scene still wins unless `gameBeatsPin` is on |
 | OLED care | Every frame is offset along a slow ±14 px Lissajous path; locked, asleep or idle means black frames plus brightness 0 |
 | Rendering | Skia on Direct3D 12, restricted to the AMD adapter (vendor `0x1002`), with CPU fallback |
 
@@ -386,6 +444,7 @@ reply    = "1 200|400\r\nAckNumber=N+1\r\n...\r\n\r\n<json>"
 | Symptom | Cause / fix |
 |---|---|
 | Garbled or flickering frames | Two programs are streaming (InfoHub, or a second copy of this app). Quit the other one. |
+| Game mode does not trigger | Check in order. (1) A scene is **pinned** on that screen (the Live page's source chip says so): a pin beats game mode, so unpin it or turn on `gameBeatsPin`; a timed "show now" always wins while it runs. (2) The screen's `gameAuto` is off. (3) PresentMon isn't installed (`winget install Intel.PresentMon.Console`; the engine log says "PresentMon not found"). (4) The engine isn't elevated: PresentMon's ETW trace needs admin. (5) The game isn't detected as one: run `Rog20Monitor --frames-debug` with the game focused and look for >= 20 frames in the last second and `looks like a game: True` (borderless or fullscreen, or installed in a store library). Windowed games from outside a store may need to be added to Game Bar's list. |
 | Game mode never triggers; PresentMon reports thousands of lost ETW events | An orphaned trace session is holding the providers. `logman query -ets` lists them; `logman stop PresentMon -ets` removed the one InfoHub left behind. The app cleans up its own session and restarts PresentMon if it dies. |
 | A screen shows `offline` in `adb devices` or stops responding | Unplug the AIO's USB cable for 10 s and plug it back in. |
 | Fan or pump RPM shows `--` | LibreHardwareMonitor doesn't name this board's Nuvoton NCT6701D yet. The pump is mapped to `Fan #6` and the radiator fans to `Fan #2`/`#3` in [`Sensors.cs`](windows/Rog20Monitor/Sensors.cs); adjust for your board. |

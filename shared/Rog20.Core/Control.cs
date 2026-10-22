@@ -8,8 +8,9 @@ namespace Rog20Monitor;
 /// <see cref="ControlMessage"/> per line in each direction.
 ///
 /// Engine to app: <c>hello</c> once, then <c>log</c> lines, <c>status</c> every second and an <c>update</c> per
-/// target at every sensor read. App to engine: <c>show</c> (a scene on a target for a while), <c>resume</c>
-/// (back to the playlist), <c>reload</c> (re-read settings.json) and <c>quit</c>.
+/// target at every sensor read. App to engine: <c>show</c> (a scene on a target for a while, or pinned with
+/// <c>seconds</c> 0), <c>goto</c> (jump to a playlist entry), <c>resume</c> (back to the playlist), <c>reload</c>
+/// (re-read settings.json) and <c>quit</c>.
 /// </summary>
 public static class ControlProtocol
 {
