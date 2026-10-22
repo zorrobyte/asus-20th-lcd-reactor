@@ -19,6 +19,12 @@ public sealed class ScreenSettings
 
     /// <summary>Switch to the game scene while a game is in the foreground.</summary>
     public bool GameAuto { get; set; } = true;
+
+    /// <summary>
+    /// Let the game scene replace a pinned scene (a "show until resumed" override) while a game is in front;
+    /// the pin comes back when the game closes. Off: a pin holds through games. Needs <see cref="GameAuto"/>.
+    /// </summary>
+    public bool GameBeatsPin { get; set; }
 }
 
 /// <summary>

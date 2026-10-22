@@ -26,7 +26,7 @@ public sealed class SceneInfo(IScene scene)
 public sealed class ScreenModel : Observable
 {
     private readonly AppModel _app;
-    private bool _gameAuto;
+    private bool _gameAuto, _gameBeatsPin;
     private string _nowName = "", _nowSource = "", _fps = "";
     private bool _isOverride;
     private EntryModel? _pinned;
@@ -62,6 +62,15 @@ public sealed class ScreenModel : Observable
         set
         {
             if (Set(ref _gameAuto, value)) Changed();
+        }
+    }
+
+    public bool GameBeatsPin
+    {
+        get => _gameBeatsPin;
+        set
+        {
+            if (Set(ref _gameBeatsPin, value)) Changed();
         }
     }
 
@@ -138,10 +147,12 @@ public sealed class ScreenModel : Observable
     public void Load(ScreenSettings s)
     {
         _gameAuto = s.GameAuto;
+        _gameBeatsPin = s.GameBeatsPin;
         Entries.Clear();
         foreach (var e in s.Playlist) Entries.Add(new EntryModel(this, e));
         Renumber();
         Raise(nameof(GameAuto));
+        Raise(nameof(GameBeatsPin));
     }
 
     public void AddScene(string id)
@@ -178,6 +189,7 @@ public sealed class ScreenModel : Observable
     {
         var s = _app.Settings.For(Target);
         s.GameAuto = _gameAuto;
+        s.GameBeatsPin = _gameBeatsPin;
         s.Playlist = Entries.Select(e => e.Entry).ToList();
         Raise(nameof(CycleText));
         _app.SettingsChanged();

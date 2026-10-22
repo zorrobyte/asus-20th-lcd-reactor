@@ -208,7 +208,8 @@ public sealed class EngineHost : IDisposable
             _game = game?.Name;
             if (_shown.TryGetValue(target, out var shown) && shown.Until < DateTime.UtcNow) _shown.Remove(target);
             if (!ScreensOn()) (scene, source) = ("black", "off");
-            else if (_shown.TryGetValue(target, out shown))
+            else if (_shown.TryGetValue(target, out shown)
+                     && !(game != null && screen.GameAuto && screen.GameBeatsPin && shown.Until == null))
                 (scene, source, left) = (shown.Scene, "override", shown.Until is { } u ? (u - DateTime.UtcNow).TotalSeconds : 0);
             else if (game != null && screen.GameAuto) (scene, source) = ("game", "game");
             else

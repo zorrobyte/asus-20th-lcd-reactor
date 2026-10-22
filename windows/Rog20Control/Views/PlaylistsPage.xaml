@@ -96,12 +96,21 @@
                         <Button Style="{StaticResource BtnSecondary}" Content="Resume playlist" Command="{Binding Resume}"
                                 HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Visibility="{Binding IsOverride, Converter={StaticResource VisibleWhen}}" />
-                        <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding GameAuto}" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <StackPanel>
-                                <TextBlock Text="Game mode while a game runs" Style="{StaticResource Label}" HorizontalAlignment="Right" />
-                                <TextBlock Text="Overrides the playlist while a game is in front" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
-                            </StackPanel>
-                        </CheckBox>
+                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding GameAuto}" HorizontalAlignment="Right">
+                                <StackPanel>
+                                    <TextBlock Text="Game mode while a game runs" Style="{StaticResource Label}" HorizontalAlignment="Right" />
+                                    <TextBlock Text="Overrides the playlist while a game is in front" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding GameBeatsPin}" HorizontalAlignment="Right" Margin="0,10,0,0"
+                                      IsEnabled="{Binding GameAuto}">
+                                <StackPanel>
+                                    <TextBlock Text="Game mode beats a pinned scene" Style="{StaticResource Label}" HorizontalAlignment="Right" />
+                                    <TextBlock Text="The pin returns when the game closes" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
                     </Grid>
 
                     <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource EntryRow}" Focusable="False" />
