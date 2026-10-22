@@ -84,7 +84,12 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,24" Padding="24,20,24,18">
                 <StackPanel>
                     <Grid Margin="0,0,0,16">
-                        <StackPanel>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{Binding Eyebrow}" Style="{StaticResource Eyebrow}" />
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                 <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}" FontSize="24" />
@@ -93,13 +98,15 @@
                                 </Border>
                             </StackPanel>
                         </StackPanel>
-                        <Button Style="{StaticResource BtnSecondary}" Content="Resume playlist" Command="{Binding Resume}"
-                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                        <Button Grid.Column="1" Style="{StaticResource BtnSecondary}" Content="Resume playlist" Command="{Binding Resume}"
+                                VerticalAlignment="Center" Margin="16,0,0,0" ToolTip="Stop holding a scene and go back to the rotation"
                                 Visibility="{Binding IsOverride, Converter={StaticResource VisibleWhen}}" />
-                        <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding GameAuto}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding GameAuto}" VerticalAlignment="Center"
+                                  Margin="32,0,0,0" ToolTip="While a game is in front, this screen shows the game scene instead of the playlist">
                             <StackPanel>
                                 <TextBlock Text="Game mode while a game runs" Style="{StaticResource Label}" HorizontalAlignment="Right" />
-                                <TextBlock Text="Overrides the playlist while a game is in front" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
+                                <TextBlock Text="Overrides the playlist while a game is in front" Style="{StaticResource Caption}" HorizontalAlignment="Right"
+                                           TextWrapping="NoWrap" />
                             </StackPanel>
                         </CheckBox>
                     </Grid>
@@ -133,6 +140,15 @@
                 <TextBlock Text="{Binding SaveText}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                            Foreground="{StaticResource Faint}" />
             </Grid>
+            <Border Margin="0,0,0,20" Padding="18,12" CornerRadius="12" Background="#1AFF5A4F" BorderBrush="#66FF5A4F"
+                    BorderThickness="1" Visibility="{Binding HasNotice, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Text="{Binding Notice}" Style="{StaticResource Caption}" Foreground="{StaticResource Text}" FontSize="13.5" />
+            </Border>
+            <Border Margin="0,0,0,20" Padding="18,12" CornerRadius="12" Background="{StaticResource GoldWash}" BorderBrush="{StaticResource GoldDim}"
+                    BorderThickness="1" Visibility="{Binding IsNotRunning, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Text="The engine isn't connected. Edits are still saved and take effect when it starts; the highlighted row follows the clock, not a screen."
+                           Style="{StaticResource Caption}" Foreground="{StaticResource Text}" FontSize="13.5" />
+            </Border>
             <ItemsControl ItemsSource="{Binding ScreenList}" ItemTemplate="{StaticResource ScreenPlaylist}" Focusable="False" />
         </StackPanel>
     </ScrollViewer>
