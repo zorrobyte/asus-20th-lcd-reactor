@@ -25,7 +25,7 @@ public sealed class FrameStats : IDisposable
     private DateTime _lastStart = DateTime.MinValue;
     private readonly Stopwatch _clock = Stopwatch.StartNew(); // timestamps frames as they arrive
     private readonly object _lock = new();
-    private readonly Dictionary<int, List<(double Time, float FrameMs, float LatencyMs, float GpuBusyMs)>> _frames = [];
+    private readonly Dictionary<int, List<(double Time, float FrameMs, float LatencyMs, float GpuBusyMs, float DisplayedMs)>> _frames = [];
     private readonly Dictionary<int, string> _names = [];
     private readonly Dictionary<int, string> _modes = []; // last PresentMode per process
     private readonly Dictionary<int, string?> _paths = []; // exe path per process (null if unreadable)
@@ -98,7 +98,8 @@ public sealed class FrameStats : IDisposable
         var cols = header.Split(',');
         int iApp = Array.IndexOf(cols, "Application"), iPid = Array.IndexOf(cols, "ProcessID"),
             iFt = Array.IndexOf(cols, "FrameTime"), iLat = Array.IndexOf(cols, "DisplayLatency"),
-            iGpu = Array.IndexOf(cols, "GPUBusy"), iMode = Array.IndexOf(cols, "PresentMode");
+            iGpu = Array.IndexOf(cols, "GPUBusy"), iMode = Array.IndexOf(cols, "PresentMode"),
+            iDisp = Array.IndexOf(cols, "DisplayedTime");
         string? line;
         while ((line = pm.StandardOutput.ReadLine()) != null)
         {
@@ -110,7 +111,7 @@ public sealed class FrameStats : IDisposable
             lock (_lock)
             {
                 if (!_frames.TryGetValue(pid, out var list)) _frames[pid] = list = [];
-                list.Add((now, ft, Parse(f[iLat]), Parse(f[iGpu])));
+                list.Add((now, ft, Parse(f[iLat]), Parse(f[iGpu]), iDisp >= 0 ? Parse(f[iDisp]) : float.NaN));
                 if (list.Count > 4000) list.RemoveRange(0, 1000);
                 _names[pid] = f[iApp];
                 if (iMode >= 0) _modes[pid] = f[iMode];
@@ -216,6 +217,7 @@ public sealed class FrameStats : IDisposable
                 LatencyMs = lastSec.Select(x => x.LatencyMs).Where(v => !float.IsNaN(v)).DefaultIfEmpty(float.NaN).Average(),
                 GpuBusyPct = Math.Clamp(lastSec.Select(x => x.GpuBusyMs).Where(v => !float.IsNaN(v)).DefaultIfEmpty(float.NaN).Average() / avgFt * 100f, 0, 100),
                 RecentFrameTimes = recent.Select(x => x.FrameMs).ToArray(),
+                RecentDisplayTimes = recent.Select(x => x.DisplayedMs).Where(v => v > 0).ToArray(), // 0/NaN: never displayed
                 Since = _gameSince,
             };
         }

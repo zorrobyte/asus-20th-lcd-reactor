@@ -43,5 +43,6 @@ public sealed class GameFrames
     public float Fps = float.NaN, Low1 = float.NaN;         // average and 1% low over the last second
     public float FrameTimeMs = float.NaN, LatencyMs = float.NaN, GpuBusyPct = float.NaN;
     public float[] RecentFrameTimes = [];                    // last ~240 frame times (ms)
+    public float[] RecentDisplayTimes = [];                  // the same frames' on-screen durations (ms); empty if unknown
     public DateTime Since = DateTime.Now;
 }

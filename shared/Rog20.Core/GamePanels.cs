@@ -81,11 +81,11 @@ public static partial class Panels
 
         var pace = new SKRect(820, 40, 2192, 560);
         Card(c, pace, "FRAME PACING");
-        float jitter = Jitter(g.RecentFrameTimes);
+        var (variation, level) = Pacing(g);
+        var paceColor = level == 0 ? Cool : level == 1 ? Gold : Hot;
         Label(c, "VARIATION", 880, 260, 50, Dim);
-        Value(c, F1(jitter), "ms", 880, 400, 140, jitter < 1.5f ? Cool : jitter < 4 ? Gold : Hot);
-        Label(c, jitter < 1.5f ? "SMOOTH" : jitter < 4 ? "SOME STUTTER" : "STUTTERING", 880, 500, 56,
-            jitter < 1.5f ? Cool : jitter < 4 ? Gold : Hot, bold: true);
+        Value(c, F0(variation), "%", 880, 400, 140, paceColor);
+        Label(c, level == 0 ? "SMOOTH" : level == 1 ? "SOME STUTTER" : "STUTTERING", 880, 500, 56, paceColor, bold: true);
         Spark(c, new SKRect(1420, 150, 2140, 500), g.RecentFrameTimes, Math.Max(20, g.RecentFrameTimes.DefaultIfEmpty(0).Max() * 1.2f), Gold);
 
         var cool = new SKRect(48, 592, 1500, 1040);
@@ -119,13 +119,32 @@ public static partial class Panels
     private static string BoundLabel(GameFrames g) =>
         float.IsNaN(g.GpuBusyPct) ? "" : g.GpuBusyPct >= 90 ? "GPU BOUND" : "CPU / ENGINE BOUND";
 
-    /// <summary>Mean absolute difference between consecutive frame times: higher = less even pacing.</summary>
-    private static float Jitter(float[] ft)
+    /// <summary>
+    /// How evenly frames reach the screen: the typical change between consecutive frames as a percentage of the
+    /// typical frame time, and a verdict (0 smooth, 1 some stutter, 2 stuttering). Uses how long each frame was
+    /// on screen (what you see; the CPU's present-to-present time is noisier than the picture), the median so one
+    /// loading hitch doesn't condemn the whole window, and a relative scale so 60 and 240 fps are judged alike.
+    /// Several outright hitches (a frame over 2.5x the median) push the verdict up a level.
+    /// </summary>
+    private static (float Variation, int Level) Pacing(GameFrames g)
     {
-        if (ft.Length < 2) return float.NaN;
-        float sum = 0;
-        for (int i = 1; i < ft.Length; i++) sum += Math.Abs(ft[i] - ft[i - 1]);
-        return sum / (ft.Length - 1);
+        var ft = g.RecentDisplayTimes.Length >= 30 ? g.RecentDisplayTimes : g.RecentFrameTimes;
+        if (ft.Length < 2) return (float.NaN, 0);
+        float typical = Median(ft);
+        if (typical <= 0) return (float.NaN, 0);
+        var steps = new float[ft.Length - 1];
+        for (int i = 1; i < ft.Length; i++) steps[i - 1] = Math.Abs(ft[i] - ft[i - 1]);
+        float variation = Median(steps) / typical * 100f;
+        int level = variation < 10 ? 0 : variation < 25 ? 1 : 2;
+        if (level < 2 && ft.Count(v => v > typical * 2.5f) >= 3) level++;
+        return (variation, level);
+    }
+
+    private static float Median(float[] v)
+    {
+        var s = (float[])v.Clone();
+        Array.Sort(s);
+        return s[s.Length / 2];
     }
 
     private static string Elapsed(DateTime since)
