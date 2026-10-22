@@ -28,6 +28,7 @@
                             <Button Style="{StaticResource BtnGhost}" Content="Resume playlist" Margin="0,0,8,0" Command="{Binding Resume}"
                                     Visibility="{Binding IsOverride, Converter={StaticResource VisibleWhen}}" />
                             <Button Style="{StaticResource BtnSecondary}" Click="OnShowNow" Tag="{Binding}"
+                                    ToolTip="Pick a scene to show here right now (needs the engine running)"
                                     IsEnabled="{Binding DataContext.IsRunning, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Show now" />

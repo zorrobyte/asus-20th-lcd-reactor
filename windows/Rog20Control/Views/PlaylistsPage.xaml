@@ -137,8 +137,8 @@
                     <TextBlock Text="Each screen rotates through its playlist while no game runs. Both follow the clock, so screens with matching playlists change together. Changes apply right away."
                                Style="{StaticResource PageSubtitle}" MaxWidth="760" HorizontalAlignment="Left" />
                 </StackPanel>
-                <TextBlock Text="{Binding SaveText}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                           Foreground="{StaticResource Faint}" />
+                <TextBlock Text="{Binding SaveText}" Style="{StaticResource SaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                           MaxWidth="360" TextTrimming="CharacterEllipsis" ToolTip="{Binding SaveText}" />
             </Grid>
             <Border Margin="0,0,0,20" Padding="18,12" CornerRadius="12" Background="#1AFF5A4F" BorderBrush="#66FF5A4F"
                     BorderThickness="1" Visibility="{Binding HasNotice, Converter={StaticResource VisibleWhen}}">

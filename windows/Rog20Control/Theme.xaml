@@ -83,6 +83,16 @@
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
+    <!-- "Saved 12:00:01" under a page title; red when the save failed. -->
+    <Style x:Key="SaveStatus" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+        <Setter Property="Foreground" Value="{StaticResource Faint}" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding SaveFailed}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Bad}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="Label" TargetType="TextBlock">
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{StaticResource Text}" />
