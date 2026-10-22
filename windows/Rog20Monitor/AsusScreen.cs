@@ -35,6 +35,7 @@ public sealed class AsusScreen : IDisposable
     // is usually wedged, and a reopen-and-timeout loop every 2 s only adds load to the USB link it shares.
     private int _failures;
     private DateTime _retryAt = DateTime.MinValue;
+    private bool _disposed;
     private bool? _onUsb; // last seen state, so "gone from USB" / "back on USB" are logged once each
 
     public string Name { get; }
@@ -169,7 +170,7 @@ public sealed class AsusScreen : IDisposable
 
     private bool TryOpen()
     {
-        if (HidDisabled || DateTime.UtcNow < _retryAt) return false;
+        if (_disposed || HidDisabled || DateTime.UtcNow < _retryAt) return false;
         var dev = Enumerate().FirstOrDefault(d => SafeSerial(d) == _serial);
         if (dev == null)
         {
@@ -205,5 +206,14 @@ public sealed class AsusScreen : IDisposable
         _stream = null;
     }
 
-    public void Dispose() => Close();
+    public void Dispose()
+    {
+        // Under the write lock: a late brightness command (settings reload, wake from sleep) must not find the stream
+        // half closed, nor reopen the screen after shutdown.
+        lock (_writeLock)
+        {
+            _disposed = true;
+            Close();
+        }
+    }
 }

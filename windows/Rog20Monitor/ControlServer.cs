@@ -60,6 +60,13 @@ public sealed class ControlServer : IDisposable
                 Console.WriteLine($"control channel unavailable (another engine has \\\\.\\pipe\\{name}?): {e.Message}");
                 return;
             }
+            catch (Exception e) when (!first && e is IOException or UnauthorizedAccessException)
+            {
+                // Later instances failing (out of handles, say) must not end the accept loop quietly for good.
+                Console.WriteLine($"control channel: couldn't listen again ({e.Message}); retrying");
+                try { await Task.Delay(2000, _cts.Token); } catch (OperationCanceledException) { return; }
+                continue;
+            }
             if (first) Console.WriteLine($"control channel: \\\\.\\pipe\\{name}");
             first = false;
             try
@@ -79,7 +86,15 @@ public sealed class ControlServer : IDisposable
             var client = new Client(pipe);
             lock (_clients) _clients.Add(client);
             Interlocked.Increment(ref _count);
-            foreach (var m in Greeting()) client.Queue.Writer.TryWrite(ControlProtocol.Encode(m));
+            try
+            {
+                foreach (var m in Greeting()) client.Queue.Writer.TryWrite(ControlProtocol.Encode(m));
+            }
+            catch (Exception e)
+            {
+                // A failing greeting must not end the accept loop; the client just gets no backlog.
+                Console.WriteLine($"control: greeting failed: {e.Message}");
+            }
             _ = Serve(client);
         }
     }

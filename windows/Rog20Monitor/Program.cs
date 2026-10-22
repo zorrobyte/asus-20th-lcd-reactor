@@ -76,6 +76,8 @@ using var engine = new EngineHost(args, new EngineSettings
 {
     BrightnessDay = brightDay, BrightnessNight = brightNight, OffAfterMinutes = offAfterMin, Fps = fps, Scale = scale, Native = native,
 }, idle);
+// A crash that would otherwise leave no trace (the engine runs hidden, with its log in engine.log).
+AppDomain.CurrentDomain.UnhandledException += (_, e) => Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} FATAL: {e.ExceptionObject}");
 (brightDay, brightNight, offAfterMin, fps, scale, native) = (engine.Settings.BrightnessDay, engine.Settings.BrightnessNight,
     engine.Settings.OffAfterMinutes, engine.Settings.Fps, engine.Settings.Scale, engine.Settings.Native);
 int frameW = (int)MathF.Round(Panels.W * scale), frameH = (int)MathF.Round(Panels.H * scale);
@@ -261,6 +263,7 @@ if (benchSecs == 0)
 }
 
 using var cts = new CancellationTokenSource();
+var loopFaults = new Dictionary<string, DateTime>(); // LoopFault: last time each loop's exception was logged
 if (benchSecs > 0)
 {
     Console.WriteLine($"bench mode: no screens are opened; measuring for {benchSecs} s after a 3 s warm-up");
@@ -316,10 +319,14 @@ var brightnessLoop = Task.Run(async () =>
         // While paused the screens are dark; a brightness command would light them again.
         if (power is not { Active: false })
         {
-            int level = daylight.BrightnessAt(DateTime.Now);
-            if (level != last) Console.WriteLine($"{DateTime.Now:HH:mm:ss} brightness {level}");
-            last = level;
-            SetBrightness(level);
+            try
+            {
+                int level = daylight.BrightnessAt(DateTime.Now);
+                if (level != last) Console.WriteLine($"{DateTime.Now:HH:mm:ss} brightness {level}");
+                last = level;
+                SetBrightness(level);
+            }
+            catch (Exception e) { LoopFault("brightness", e); } // else the loop would end and brightness never update again
         }
         await Task.Delay(TimeSpan.FromMinutes(1), cts.Token).ContinueWith(_ => { });
     }
@@ -374,33 +381,41 @@ var sensorLoop = Task.Run(async () =>
     while (!cts.IsCancellationRequested)
     {
         timer.Restart();
-        var game = frameStats.Current();
-        if ((game == null) != (state.Game == null))
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (game == null ? "game mode off" : $"game mode: {game.Name}"));
-        state.Game = game;
-        Snapshot snap;
-        using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
-
-        if (links.Count > 0 || engine.HasClients) // UI: the control app previews from the same lines
+        try
         {
-            // Encode before Push: Push smooths the snapshot in place, and the screens smooth it themselves.
-            double t = pcClock.Elapsed.TotalSeconds;
-            float rate = Panels.ReactorSpinRate(snap);
-            spin += (float)(t - lastT) * rate;
-            lastT = t;
-            // UI: one line per target (the GPU panel and the AIO pair can show different scenes); black while dark.
-            var lines = engine.PublishUpdates(t, snap, game, spin, rate);
-            foreach (var (name, l) in links) l.Send(lines[name.StartsWith("aio") ? "aio" : "gpu"]);
+            var game = frameStats.Current();
+            if ((game == null) != (state.Game == null))
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (game == null ? "game mode off" : $"game mode: {game.Name}"));
+            state.Game = game;
+            Snapshot snap;
+            using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
+
+            if (links.Count > 0 || engine.HasClients) // UI: the control app previews from the same lines
+            {
+                // Encode before Push: Push smooths the snapshot in place, and the screens smooth it themselves.
+                double t = pcClock.Elapsed.TotalSeconds;
+                float rate = Panels.ReactorSpinRate(snap);
+                spin += (float)(t - lastT) * rate;
+                lastT = t;
+                // UI: one line per target (the GPU panel and the AIO pair can show different scenes); black while dark.
+                var lines = engine.PublishUpdates(t, snap, game, spin, rate);
+                foreach (var (name, l) in links) l.Send(lines[name.StartsWith("aio") ? "aio" : "gpu"]);
+            }
+            state.Push(snap);
+
+            totalMs += timer.Elapsed.TotalMilliseconds;
+            if (++reads == 40)
+            {
+                frameStats.Trim();
+                Console.WriteLine($"sensor read: {totalMs / reads:0.0} ms average");
+                totalMs = 0;
+                reads = 0;
+            }
         }
-        state.Push(snap);
-
-        totalMs += timer.Elapsed.TotalMilliseconds;
-        if (++reads == 40)
+        catch (Exception e) when (!cts.IsCancellationRequested)
         {
-            frameStats.Trim();
-            Console.WriteLine($"sensor read: {totalMs / reads:0.0} ms average");
-            totalMs = 0;
-            reads = 0;
+            // One bad read must not end the loop: nothing else notices, and the screens would show frozen numbers.
+            LoopFault("sensors", e);
         }
         var wait = TimeSpan.FromMilliseconds(pollMs) - timer.Elapsed;
         if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ContinueWith(_ => { });
@@ -416,6 +431,7 @@ var loops = native ? [] : new[]
 };
 await Task.WhenAll(loops);
 await sensorLoop;
+await brightnessLoop; // it may be mid-command: the screens are closed only after it is done
 foreach (var l in links.Values) l.Dispose();
 foreach (var s in screens.Values) s.Dispose();
 return 0;
@@ -428,6 +444,8 @@ Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] J
     int frameCount = 0;
     while (!cts.IsCancellationRequested)
     {
+      try
+      {
         if (targets.All(IsNative) || Updating())
         {
             // Every screen of this loop draws for itself (nothing to render here), or an update is pushing.
@@ -463,8 +481,26 @@ Task StreamLoop(string label, string[] targets, Func<List<(string Name, byte[] J
         }
         var wait = frameTime - (clock.Elapsed - start);
         if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ContinueWith(_ => { });
+      }
+      catch (Exception e) when (!cts.IsCancellationRequested)
+      {
+        // A failed render or send (a screen unplugged mid-frame, a bad scene) must not end this screen's loop for good.
+        LoopFault(label, e);
+        await Task.Delay(1000, cts.Token).ContinueWith(_ => { });
+      }
     }
 });
+
+// Logs a loop's exception, at most once every 10 s per loop so a persistent fault doesn't flood the log.
+void LoopFault(string loop, Exception e)
+{
+    lock (loopFaults)
+    {
+        if (loopFaults.TryGetValue(loop, out var last) && DateTime.UtcNow - last < TimeSpan.FromSeconds(10)) return;
+        loopFaults[loop] = DateTime.UtcNow;
+    }
+    Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} [{loop}] {e.GetType().Name}: {e.Message}; carrying on");
+}
 
 // UI: the scene for each target comes from EngineHost: an override from the control app, else game mode,
 // else the target's playlist (by default monitor and theme alternating every 30 s, as --idle cycle did).

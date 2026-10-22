@@ -23,6 +23,11 @@ public sealed class FrameStats : IDisposable
     private readonly string? _exe;
     private Process? _pm;
     private DateTime _lastStart = DateTime.MinValue;
+    // PresentMon that dies right after starting (no admin rights, ETW session limit, driver trouble) is retried with a
+    // growing pause instead of every 10 s forever; one that ran for a while is restarted promptly again.
+    private TimeSpan _restartAfter = MinRestartDelay;
+    private static readonly TimeSpan MinRestartDelay = TimeSpan.FromSeconds(10), MaxRestartDelay = TimeSpan.FromMinutes(5);
+    private volatile bool _disposed;
     private readonly Stopwatch _clock = Stopwatch.StartNew(); // timestamps frames as they arrive
     private readonly object _lock = new();
     private readonly Dictionary<int, List<(double Time, float FrameMs, float LatencyMs, float GpuBusyMs, float DisplayedMs)>> _frames = [];
@@ -73,49 +78,85 @@ public sealed class FrameStats : IDisposable
     private void Start()
     {
         _lastStart = DateTime.UtcNow;
-        var pm = Process.Start(new ProcessStartInfo(_exe!,
-            $"--output_stdout --no_console_stats --v2_metrics --stop_existing_session --session_name {Session}")
+        Process? pm;
+        try
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        });
+            pm = Process.Start(new ProcessStartInfo(_exe!,
+                $"--output_stdout --no_console_stats --v2_metrics --stop_existing_session --session_name {Session}")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Called from the sensor loop too, where an escaping exception would silently freeze the whole engine.
+            Console.Error.WriteLine($"[presentmon] could not start {_exe}: {e.Message}; game mode is off");
+            _restartAfter = Min(_restartAfter * 2, MaxRestartDelay);
+            return;
+        }
         if (pm == null) return;
         try { pm.PriorityClass = ProcessPriorityClass.High; } catch { } // keeps up with ETW under full load
         pm.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Console.Error.WriteLine($"[presentmon] {e.Data}"); };
         pm.EnableRaisingEvents = true;
-        pm.Exited += (_, _) => Console.Error.WriteLine($"[presentmon] exited with code {pm.ExitCode}");
+        pm.Exited += (_, _) =>
+        {
+            if (_disposed) return; // our own Kill at shutdown
+            // A quick death is nearly always missing admin rights (ETW needs them) or another trace hogging the sessions.
+            bool quick = DateTime.UtcNow - _lastStart < TimeSpan.FromSeconds(30);
+            _restartAfter = quick ? Min(_restartAfter * 2, MaxRestartDelay) : MinRestartDelay;
+            Console.Error.WriteLine($"[presentmon] exited with code {pm.ExitCode}" +
+                                    (quick ? $" right after starting (is the engine elevated?); retrying in {_restartAfter.TotalSeconds:0} s" : ""));
+        };
         pm.BeginErrorReadLine();
         _pm = pm;
         new Thread(() => ReadLoop(pm)) { IsBackground = true, Name = "presentmon" }.Start();
     }
 
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
     private void ReadLoop(Process pm)
     {
-        string? header = pm.StandardOutput.ReadLine();
-        if (header == null) return;
-        var cols = header.Split(',');
-        int iApp = Array.IndexOf(cols, "Application"), iPid = Array.IndexOf(cols, "ProcessID"),
-            iFt = Array.IndexOf(cols, "FrameTime"), iLat = Array.IndexOf(cols, "DisplayLatency"),
-            iGpu = Array.IndexOf(cols, "GPUBusy"), iMode = Array.IndexOf(cols, "PresentMode"),
-            iDisp = Array.IndexOf(cols, "DisplayedTime");
-        string? line;
-        while ((line = pm.StandardOutput.ReadLine()) != null)
+        // This is a background thread: any exception that escapes it ends the whole engine, mid-frame.
+        try
         {
-            var f = line.Split(',');
-            if (f.Length < cols.Length || !int.TryParse(f[iPid], out int pid)) continue;
-            float ft = Parse(f[iFt]);
-            if (float.IsNaN(ft) || ft <= 0) continue;
-            double now = _clock.Elapsed.TotalSeconds;
-            lock (_lock)
+            string? header = pm.StandardOutput.ReadLine();
+            if (header == null) return;
+            var cols = header.Split(',');
+            int iApp = Array.IndexOf(cols, "Application"), iPid = Array.IndexOf(cols, "ProcessID"),
+                iFt = Array.IndexOf(cols, "FrameTime"), iLat = Array.IndexOf(cols, "DisplayLatency"),
+                iGpu = Array.IndexOf(cols, "GPUBusy"), iMode = Array.IndexOf(cols, "PresentMode"),
+                iDisp = Array.IndexOf(cols, "DisplayedTime");
+            if (iApp < 0 || iPid < 0 || iFt < 0)
             {
-                if (!_frames.TryGetValue(pid, out var list)) _frames[pid] = list = [];
-                list.Add((now, ft, Parse(f[iLat]), Parse(f[iGpu]), iDisp >= 0 ? Parse(f[iDisp]) : float.NaN));
-                if (list.Count > 4000) list.RemoveRange(0, 1000);
-                _names[pid] = f[iApp];
-                if (iMode >= 0) _modes[pid] = f[iMode];
+                // A PresentMon version with other column names: say so instead of failing on the first row.
+                Console.Error.WriteLine($"[presentmon] unexpected CSV header (need Application, ProcessID, FrameTime): {header}; game mode is off");
+                return;
             }
+            string? line;
+            while ((line = pm.StandardOutput.ReadLine()) != null)
+            {
+                var f = line.Split(',');
+                if (f.Length < cols.Length || !int.TryParse(f[iPid], out int pid)) continue;
+                float ft = Parse(f[iFt]);
+                if (float.IsNaN(ft) || ft <= 0) continue;
+                double now = _clock.Elapsed.TotalSeconds;
+                float lat = iLat >= 0 ? Parse(f[iLat]) : float.NaN, gpu = iGpu >= 0 ? Parse(f[iGpu]) : float.NaN;
+                lock (_lock)
+                {
+                    if (!_frames.TryGetValue(pid, out var list)) _frames[pid] = list = [];
+                    list.Add((now, ft, lat, gpu, iDisp >= 0 ? Parse(f[iDisp]) : float.NaN));
+                    if (list.Count > 4000) list.RemoveRange(0, 1000);
+                    _names[pid] = f[iApp];
+                    if (iMode >= 0) _modes[pid] = f[iMode];
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The process was killed or restarted under us; Current() starts a new one.
         }
     }
 
@@ -168,10 +209,10 @@ public sealed class FrameStats : IDisposable
     public GameFrames? Current()
     {
         if (EngineHost.DemoMode == "game") return DemoData.Game(_clock.Elapsed.TotalSeconds);
-        if (_exe == null) return null;
+        if (_exe == null || _disposed) return null;
         if (_pm == null || _pm.HasExited)
         {
-            if (DateTime.UtcNow - _lastStart > TimeSpan.FromSeconds(10))
+            if (DateTime.UtcNow - _lastStart > _restartAfter)
             {
                 Console.Error.WriteLine("[presentmon] restarting");
                 Start();
@@ -293,8 +334,9 @@ public sealed class FrameStats : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         if (_pm == null) return;
-        try { if (!_pm.HasExited) _pm.Kill(); } catch { }
+        try { if (!_pm.HasExited) { _pm.Kill(); _pm.WaitForExit(2000); } } catch { }
         // A killed PresentMon leaves its ETW session behind, which starves the next capture.
         try { Process.Start(new ProcessStartInfo("logman", $"stop {Session} -ets") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); } catch { }
     }
