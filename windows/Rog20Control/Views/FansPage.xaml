@@ -288,32 +288,6 @@
                             </StackPanel>
                         </Border>
                     </Grid>
-                    <Border Margin="0,16,0,0" Padding="14,10" CornerRadius="10" BorderThickness="1">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Background" Value="{StaticResource Surface2}" />
-                                <Setter Property="BorderBrush" Value="{StaticResource Edge}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Fans.Enabled}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource GoldWash}" />
-                                        <Setter Property="BorderBrush" Value="{StaticResource GoldDim}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="&#xE7BA;" Style="{StaticResource Glyph}" FontSize="15" Foreground="{StaticResource Warn}" Margin="0,0,12,0"
-                                       VerticalAlignment="Top" />
-                            <TextBlock Grid.Column="1" Style="{StaticResource Caption}" Foreground="{StaticResource Text}" FontSize="13" VerticalAlignment="Center">
-                                <Run Text="Close FanControl while this is on." FontWeight="SemiBold" />
-                                <Run Text="Both would write the same fan headers and fight over them. Quit it from its tray icon and take it out of startup." />
-                            </TextBlock>
-                        </Grid>
-                    </Border>
                 </StackPanel>
             </Border>
 
