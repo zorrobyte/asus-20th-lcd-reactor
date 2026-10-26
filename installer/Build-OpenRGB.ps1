@@ -48,7 +48,11 @@ $jomDir   = Join-Path $ToolsDir 'jom'
 
 function Step($m) { Write-Host "== OpenRGB: $m" -ForegroundColor Cyan }
 function Invoke-Checked([string]$what, [scriptblock]$cmd) {
-    & $cmd
+    # Exit codes decide; qmake and friends print progress on stderr, which Windows PowerShell would otherwise turn
+    # into errors when the output is redirected.
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $cmd } finally { $ErrorActionPreference = $eap }
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
 

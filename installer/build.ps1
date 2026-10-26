@@ -49,7 +49,9 @@ else {
 
 Write-Host '== apps + MSI' -ForegroundColor Cyan
 $project = Join-Path $PSScriptRoot 'Rog20.Installer.wixproj'
-& dotnet build $project -c Release "-p:ProductVersion=$Version" -nologo
+# --no-incremental: WiX's link step doesn't see a version change as a reason to relink, so a second version built
+# after a first would otherwise find no MSI.
+& dotnet build $project -c Release "-p:ProductVersion=$Version" -nologo --no-incremental
 if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
 
 $msi = Join-Path $PSScriptRoot "bin\x64\Release\Rog20Setup-$Version-x64.msi"
