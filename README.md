@@ -88,7 +88,6 @@ app's gallery or playlists.
 | **Scope**: a four-channel oscilloscope with a sweeping beam and a CPU-vs-GPU XY plot | <img src="docs/scenes/scope-gpu.gif" width="360"> | <img src="docs/scenes/scope-aio.gif" width="230"> |
 | **Glance**: just the numbers that matter, readable across the room, almost no lit pixels | <img src="docs/scenes/glance-gpu.gif" width="360"> | <img src="docs/scenes/glance-aio.gif" width="230"> |
 | **Aurora**: curtains of light whose motion follows load and colour follows temperature | <img src="docs/scenes/aurora-gpu.gif" width="360"> | <img src="docs/scenes/aurora-aio.gif" width="230"> |
-| **Radar**: every component as a contact; distance from the centre is how stressed it is | <img src="docs/scenes/radar-gpu.gif" width="360"> | <img src="docs/scenes/radar-aio.gif" width="230"> |
 
 ### Memes (still driven by real sensors)
 
