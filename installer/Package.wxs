@@ -144,7 +144,7 @@
     </Property>
 
     <!-- ============================================================ choices (public, so silent installs can set them) -->
-    <!-- ENGINETASK=1: register the engine's logon task (default on; on an upgrade, on if the task exists).
+    <!-- ENGINETASK=1: register the engine's logon task (default on; on an upgrade, on if the task exists; ENGINETASK=0 skips it).
          UITRAY=1: control app in the tray at logon (default off; on an upgrade, on if it was).
          INSTALL_PAWNIO / INSTALL_PRESENTMON / INSTALL_OPENRGB: run the winget installs after setup (dialog only).
          REMOVEUSERDATA=1 on uninstall: also delete settings, logs and fan state. -->
