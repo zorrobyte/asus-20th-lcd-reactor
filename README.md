@@ -24,11 +24,7 @@ Two programs make up the app:
 | | |
 |---|---|
 | **Rog20Monitor** (the engine) | Runs in the background as administrator, started at sign-in by the scheduled task `Rog20Monitor`. Reads the sensors ([LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) through the [PawnIO](https://github.com/namazso/PawnIO) driver, frame times from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon)), draws the scenes on the Ryzen's integrated Radeon GPU, streams them to the screens, runs the fan curves and drives the lights. |
-| **Rog20 Control** (the app) | A normal, unelevated window and tray icon: live previews of the three screens, the scene gallery, playlists, settings, a fan curve editor and an LED painter. It talks to the engine over a local named pipe and edits `settings.json`, which the engine picks up within a second. |
-
-> This repository started as [icue-link-lcd-reactor](README-icue-link.md), Linux displays for Corsair's iCUE LINK
-> LCD. Those files (`c/`, `python/`, `systemd/`) are kept but unrelated to the ASUS app; see
-> [Repository layout](#repository-layout).
+| **Rog20 Control** (the app) | A normal, unelevated window and tray icon: live previews of the three screens, the scenes and their playlists, settings, a fan curve editor and an LED painter. It talks to the engine over a local named pipe and edits `settings.json`, which the engine picks up within a second. |
 
 **Contents:** [Quick start](#quick-start) · [The control app](#the-control-app) · [Scene gallery](#scene-gallery) ·
 [Configuration](#configuration) · [Fan control](#fan-control) · [RGB](#rgb) · [Hardware](#hardware) ·
@@ -681,7 +677,6 @@ A scene is one class in `shared/Rog20.Core` (see [`Scenes/ClockScene.cs`](shared
 | `android` | The shelved on-screen renderer (Rog20Screen) and tools |
 | `windows/PROTOCOL.md` | The screen protocol write-up |
 | `docs` | README media; `docs/rog-edition-20` and `docs/scenes` are this app's |
-| `c/`, `python/`, `systemd/`, `README-icue-link.md`, `docs/gif`, `docs/*.png` | The earlier Linux displays for Corsair's iCUE LINK LCD ([icue-link-lcd-reactor](https://github.com/zorrobyte/icue-link-lcd-reactor)); not used by the ASUS app |
 
 ## License
 
