@@ -15,8 +15,8 @@ GPU you're not using, and streams them to all three screens over USB.
 
 - **A gallery of scenes.** A practical system monitor (above), a **game mode** that switches in
   automatically when a game is in the foreground, and a [dozen more](#scene-gallery): thermals, power flow,
-  network, a CPU-thread heat map, a living cooling loop, a GT instrument cluster, an oscilloscope, an aurora,
-  and a radar. Playlists rotate them per screen.
+  network, a CPU-thread heat map, a living cooling loop, a GT instrument cluster, and an
+  oscilloscope. Playlists rotate them per screen.
 - **Driven by your hardware.** CPU, GPU, fans, pump, memory, drives and network through
   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (via the
   [PawnIO](https://github.com/namazso/PawnIO) driver), plus frame timing from Intel's
@@ -92,12 +92,9 @@ app's gallery or playlists.
 
 Original art drawn in code; the catchphrases are the internet's. The numbers are always the real ones.
 
-| 5090 panel | |
+| Ryujin AIO | |
 |---|---|
-
-| Ryujin AIO | | | |
-|---|---|---|---|
-| | | **Task Failed Successfully**: absurd error dialogs built from live readings, clicked away one by one | <img src="docs/scenes/meme-errors-aio.gif" width="230"> |
+| **Task Failed Successfully**: absurd error dialogs built from live readings, clicked away one by one | <img src="docs/scenes/meme-errors-aio.gif" width="230"> |
 
 ## Hardware
 
