@@ -6,6 +6,7 @@ namespace Rog20Control;
 // Usage:
 //   Rog20Control                 open the window
 //   Rog20Control --tray          start in the tray (what the logon entry uses)
+//   Rog20Control --quit          ask the running instance to quit and wait for it (the installer uses this)
 //   Rog20Control --screenshot DIR [--size WxH]
 //                                render every page to DIR as PNG and exit (for docs and design review)
 //   Rog20Control --screenshot DIR --fake-engine
@@ -16,7 +17,8 @@ namespace Rog20Control;
 public partial class App : Application
 {
     private Mutex? _single;
-    private EventWaitHandle? _showSignal;
+    private EventWaitHandle? _showSignal, _quitSignal;
+    private const string QuitSignalName = @"Local\Rog20Control.Quit";
     private Tray? _tray;
 
     public Tray? Tray => _tray;
@@ -49,6 +51,11 @@ public partial class App : Application
             Shutdown(SelfTest.Run(args[test + 1], task >= 0 && task + 1 < args.Length ? args[task + 1] : null));
             return;
         }
+        if (args.Contains("--quit"))
+        {
+            Shutdown(QuitRunningInstance());
+            return;
+        }
         int shot = Array.IndexOf(args, "--screenshot");
 
         // One instance per user: a second launch brings the first one's window up and exits.
@@ -56,6 +63,7 @@ public partial class App : Application
         {
             _single = new Mutex(true, @"Local\Rog20Control", out bool first);
             _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Rog20Control.Show");
+            _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitSignalName);
             if (!first)
             {
                 _showSignal.Set();
@@ -64,7 +72,12 @@ public partial class App : Application
             }
             new Thread(() =>
             {
-                while (_showSignal.WaitOne()) Dispatcher.BeginInvoke(ShowWindow);
+                // Show: a second launch. Quit: "Rog20Control --quit" (the installer, before it replaces this app's files).
+                while (true)
+                {
+                    if (WaitHandle.WaitAny([_showSignal, _quitSignal]) == 0) Dispatcher.BeginInvoke(ShowWindow);
+                    else { Dispatcher.BeginInvoke(Quit); return; }
+                }
             }) { IsBackground = true, Name = "show-signal" }.Start();
         }
 
@@ -83,6 +96,27 @@ public partial class App : Application
 
         _tray = new Tray(Model, ShowWindow, Quit);
         if (!args.Contains("--tray")) window.Show();
+    }
+
+    /// <summary>
+    /// --quit: asks this user's running instance to quit (settings flushed, tray icon removed) and waits up to 10 s
+    /// for it to go. Exit code 0 once none is running. Only this app: the engine has its own --quit.
+    /// </summary>
+    private static int QuitRunningInstance()
+    {
+        if (!Mutex.TryOpenExisting(@"Local\Rog20Control", out var running)) return 0;
+        using (running)
+        {
+            if (EventWaitHandle.TryOpenExisting(QuitSignalName, out var quit))
+                using (quit) quit.Set();
+            try
+            {
+                if (!running.WaitOne(TimeSpan.FromSeconds(10))) return 1;
+                running.ReleaseMutex();
+            }
+            catch (AbandonedMutexException) { } // it exited without releasing: gone all the same
+            return 0;
+        }
     }
 
     public void ShowWindow()

@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Security;
 using System.Security.Principal;
 using Microsoft.Win32;
+using Rog20Monitor;
 
 namespace Rog20Control;
 
@@ -15,19 +15,20 @@ namespace Rog20Control;
 public static class Launcher
 {
     /// <summary>Name of the engine's scheduled task (run at logon, highest privileges).</summary>
-    public const string TaskName = "Rog20Monitor";
+    public const string TaskName = EngineTask.Name;
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "Rog20Control";
 
     /// <summary>
-    /// Rog20Monitor.exe: the path the user picked or the engine last reported, next to this app, or the
-    /// repository's build output.
+    /// Rog20Monitor.exe: the engine installed with this app (the installer puts it in Engine\ next to this exe), the
+    /// path the engine last reported, or the repository's build output. The installed engine comes first, so an
+    /// installed app never re-points the scheduled task at an old build it once talked to.
     /// </summary>
     public static string? FindEngine(string? remembered)
     {
         string baseDir = AppContext.BaseDirectory;
-        var candidates = new List<string?> { remembered, Path.Combine(baseDir, "Rog20Monitor.exe") };
+        var candidates = new List<string?> { InstalledEngine, Path.Combine(baseDir, "Rog20Monitor.exe"), remembered };
         // windows\Rog20Control\bin\<config>\net10.0-windows\ -> windows\Rog20Monitor\bin\<config>\net10.0\
         var dir = new DirectoryInfo(baseDir);
         for (int i = 0; i < 6 && dir != null; i++, dir = dir.Parent)
@@ -35,6 +36,9 @@ public static class Launcher
                 candidates.Add(Path.Combine(dir.FullName, "Rog20Monitor", "bin", config, "net10.0", "Rog20Monitor.exe"));
         return candidates.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p));
     }
+
+    /// <summary>Where the installer puts the engine, relative to this app: Engine\Rog20Monitor.exe.</summary>
+    public static string InstalledEngine => Path.Combine(AppContext.BaseDirectory, "Engine", "Rog20Monitor.exe");
 
     /// <summary>
     /// Starts the engine hidden: via its scheduled task if registered (no prompt), else with a UAC prompt.
@@ -122,59 +126,11 @@ public static class Launcher
     public static string? UnregisterTask(string taskName = TaskName) =>
         Elevated("schtasks.exe", $"/Delete /TN \"{taskName}\" /F", null, wait: true);
 
-    /// <summary>
-    /// Task Scheduler XML: at this user's logon, highest privileges, no time limit, not stopped on battery,
-    /// never a second instance. The engine runs with --background (no console window; log file + this app).
-    /// </summary>
+    /// <summary>The task's XML (EngineTask.cs) for the signed-in user, who registers it through UAC.</summary>
     public static string TaskXml(string enginePath)
     {
         var user = WindowsIdentity.GetCurrent();
-        string Esc(string s) => SecurityElement.Escape(s);
-        return $"""
-            <?xml version="1.0" encoding="UTF-16"?>
-            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-              <RegistrationInfo>
-                <Description>ROG Edition 20 screens: Rog20Monitor engine (registered by Rog20Control).</Description>
-              </RegistrationInfo>
-              <Triggers>
-                <LogonTrigger>
-                  <Enabled>true</Enabled>
-                  <UserId>{Esc(user.Name)}</UserId>
-                  <Delay>PT5S</Delay>
-                </LogonTrigger>
-              </Triggers>
-              <Principals>
-                <Principal id="Author">
-                  <UserId>{Esc(user.User!.Value)}</UserId>
-                  <LogonType>InteractiveToken</LogonType>
-                  <RunLevel>HighestAvailable</RunLevel>
-                </Principal>
-              </Principals>
-              <Settings>
-                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-                <AllowHardTerminate>true</AllowHardTerminate>
-                <StartWhenAvailable>false</StartWhenAvailable>
-                <IdleSettings>
-                  <StopOnIdleEnd>false</StopOnIdleEnd>
-                  <RestartOnIdle>false</RestartOnIdle>
-                </IdleSettings>
-                <AllowStartOnDemand>true</AllowStartOnDemand>
-                <Enabled>true</Enabled>
-                <Hidden>false</Hidden>
-                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-                <Priority>5</Priority>
-              </Settings>
-              <Actions Context="Author">
-                <Exec>
-                  <Command>{Esc(enginePath)}</Command>
-                  <Arguments>--background</Arguments>
-                  <WorkingDirectory>{Esc(Path.GetDirectoryName(enginePath)!)}</WorkingDirectory>
-                </Exec>
-              </Actions>
-            </Task>
-            """;
+        return EngineTask.Xml(enginePath, user.Name, user.User!.Value);
     }
 
     // ---------------------------------------------------------------- this app at logon (HKCU Run)
