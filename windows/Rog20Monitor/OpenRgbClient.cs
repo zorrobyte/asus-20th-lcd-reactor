@@ -39,7 +39,7 @@ public sealed class OpenRgbClient : IDisposable
     private const uint PktControllerCount = 0, PktControllerData = 1, PktAck = 10, PktProtocolVersion = 40,
         PktSetClientName = 50, PktSetServerName = 51, PktSetClientFlags = 52, PktSetServerFlags = 53,
         PktDeviceListUpdated = 100, PktGetProfileList = 150, PktLoadProfile = 152, PktProfileListUpdated = 160,
-        PktUpdateLeds = 1050, PktSetCustomMode = 1100, PktUpdateMode = 1101, PktSignalUpdate = 1150;
+        PktUpdateLeds = 1050, PktUpdateZoneLeds = 1051, PktSetCustomMode = 1100, PktUpdateMode = 1101, PktSignalUpdate = 1150;
 
     public const uint FlagRequestLocalClient = 1 << 16;
 
@@ -53,6 +53,7 @@ public sealed class OpenRgbClient : IDisposable
     private readonly ConcurrentDictionary<(uint, uint), TaskCompletionSource<uint>> _acks = new();
     // UPDATELEDS in flight per device: when it was sent (Stopwatch ticks).
     private readonly ConcurrentDictionary<uint, long> _inflight = new();
+    private readonly ConcurrentDictionary<uint, int> _zonesPending = new(); // UpdateZoneLeds: zone ACKs still to come per device
     private volatile bool _closed;
 
     /// <summary>Negotiated protocol version.</summary>
@@ -185,6 +186,29 @@ public sealed class OpenRgbClient : IDisposable
         for (int i = 0; i < colors.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(6 + i * 4), colors[i]);
         if (Protocol >= 6) _inflight[id] = Stopwatch.GetTimestamp();
         Send(PktUpdateLeds, id, data);
+    }
+
+    /// <summary>
+    /// Sends some zones of a device (zone index, that zone's colours), one UPDATEZONELEDS each, tracked as one frame
+    /// for <see cref="Busy"/>: it ends with the last zone's ACK. For devices where some zone must never be written.
+    /// </summary>
+    public void UpdateZoneLeds(uint id, IReadOnlyList<(int Zone, uint[] Colors)> zones)
+    {
+        if (zones.Count == 0) return;
+        if (Protocol >= 6)
+        {
+            _zonesPending[id] = zones.Count;
+            _inflight[id] = Stopwatch.GetTimestamp();
+        }
+        foreach (var (zone, colors) in zones)
+        {
+            var data = new byte[10 + colors.Length * 4];
+            BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)data.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)zone);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(8), (ushort)colors.Length);
+            for (int i = 0; i < colors.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(10 + i * 4), colors[i]);
+            Send(PktUpdateZoneLeds, id, data);
+        }
     }
 
     public string[] ProfileList()
@@ -347,6 +371,14 @@ public sealed class OpenRgbClient : IDisposable
                 {
                     if (_inflight.TryRemove(dev, out long sent))
                         LedsAcked?.Invoke(dev, Stopwatch.GetElapsedTime(sent).TotalMilliseconds, status);
+                }
+                else if (acked == PktUpdateZoneLeds)
+                {
+                    if (_zonesPending.AddOrUpdate(dev, 0, (_, n) => n - 1) <= 0 && _inflight.TryRemove(dev, out long sent))
+                    {
+                        _zonesPending.TryRemove(dev, out _);
+                        LedsAcked?.Invoke(dev, Stopwatch.GetElapsedTime(sent).TotalMilliseconds, status);
+                    }
                 }
                 else if (_acks.TryGetValue((dev, acked), out var waiter)) waiter.TrySetResult(status);
                 break;

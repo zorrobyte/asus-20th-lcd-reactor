@@ -45,8 +45,7 @@ public sealed class RgbEngine : IDisposable
     /// the Crosshair's ARGB headers ~31 ms, the rest a few ms), but the RAM saturating the SMBus would crowd out
     /// LibreHardwareMonitor's DIMM temperature reads on the same bus, so it gets about a third of the bus at most.
     /// The Aura USB controller (motherboard ARGB headers) is kept below the ~30 writes/s it saturates at, so it
-    /// never runs back to back (the radiator fans on header 5 were reported flashing erratically during testing;
-    /// most likely the OpenRGB GUI's effects running alongside, but headroom costs nothing visible).
+    /// never runs back to back. (The radiator strobing seen in testing was the "Aura Mainboard" channel; see NeverWrite.)
     /// </summary>
     private static double MaxFps(OrgbDeviceType type) => type switch
     {
@@ -54,6 +53,15 @@ public sealed class RgbEngine : IDisposable
         OrgbDeviceType.Motherboard => 20,
         _ => 30,
     };
+
+    /// <summary>
+    /// Zones never written, by device name fragment and zone name. On the Crosshair X870E Edition 20 the "Aura
+    /// Mainboard" channel drives the same output as ARGB header 5 (the radiator fans): writing it lights the radiator's
+    /// first LED and blanks the other 23, so every whole-device frame made the radiator strobe black (found channel by
+    /// channel on 2026-10-26; SignalRGB did the same). It lights nothing else, so it's simply left alone. A device
+    /// listed here gets its other zones as separate UPDATEZONELEDS packets instead of one UPDATELEDS.
+    /// </summary>
+    private static readonly (string Device, string Zone)[] NeverWrite = [("CROSSHAIR X870E EDITION 20", "Aura Mainboard")];
 
     private static readonly string[] AnimatedEffects = ["breathing", "spectrum", "wave"];
     private static readonly string[] DirectModeNames = ["Direct", "Custom", "Static"];
@@ -285,7 +293,7 @@ public sealed class RgbEngine : IDisposable
                 Interlocked.Increment(ref d.BusySkips);
                 continue; // its previous frame is still being written; the next pass sends the latest colours
             }
-            client.UpdateLeds(d.Info.Id, colors);
+            SendLeds(client, d.Info, colors);
             d.Last = colors;
             d.LastSent = Stopwatch.GetTimestamp();
             Interlocked.Increment(ref d.Sends);
@@ -461,10 +469,26 @@ public sealed class RgbEngine : IDisposable
         {
             // A mode whose colours are per LED (rather than mode-specific) takes the colour as one LED frame, once.
             var colors = Enumerable.Repeat(color!.Value, d.Info.Leds.Count).ToArray();
-            client.UpdateLeds(d.Info.Id, colors);
+            SendLeds(client, d.Info, colors);
             d.Last = colors;
         }
         d.Set(key, mode.Name, index);
+    }
+
+    /// <summary>All of a device's colours: one UPDATELEDS, or per zone around <see cref="NeverWrite"/> zones.</summary>
+    private static void SendLeds(OpenRgbClient client, OrgbDevice info, uint[] colors)
+    {
+        var skip = NeverWrite.Where(n => info.Name.Contains(n.Device, StringComparison.OrdinalIgnoreCase)).Select(n => n.Zone).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (skip.Count == 0 || !info.Zones.Any(z => skip.Contains(z.Name))) { client.UpdateLeds(info.Id, colors); return; }
+        var zones = new List<(int, uint[])>();
+        int start = 0;
+        for (int z = 0; z < info.Zones.Count; z++)
+        {
+            int count = (int)info.Zones[z].LedsCount;
+            if (!skip.Contains(info.Zones[z].Name) && count > 0 && start + count <= colors.Length) zones.Add((z, colors[start..(start + count)]));
+            start += count;
+        }
+        client.UpdateZoneLeds(info.Id, zones);
     }
 
     private void OnLedsAcked(uint id, double ms, uint status)
