@@ -101,7 +101,7 @@ Original art drawn in code; the catchphrases are the internet's. The numbers are
 
 | Ryujin AIO | | | |
 |---|---|---|---|
-| **This Is Fine**: a mug in a bowler hat, sipping coffee while the room burns with CPU temperature | <img src="docs/scenes/meme-fine-aio.gif" width="230"> | **Download More RAM**: a retro download dialog fetching RAM from the cloud, urged on by real memory use | <img src="docs/scenes/meme-ram-aio.gif" width="230"> |
+| | | **Download More RAM**: a retro download dialog fetching RAM from the cloud, urged on by real memory use | <img src="docs/scenes/meme-ram-aio.gif" width="230"> |
 | | | **Task Failed Successfully**: absurd error dialogs built from live readings, clicked away one by one | <img src="docs/scenes/meme-errors-aio.gif" width="230"> |
 
 ## Hardware
