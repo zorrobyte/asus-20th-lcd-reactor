@@ -29,15 +29,20 @@ using SkiaSharp;
 //   Rog20Monitor --settings PATH settings file written by Rog20Control (default %AppData%\Rog20Monitor\settings.json);
 //                                flags above that are given explicitly win over it
 //   Rog20Monitor --background    no console window; log to %LocalAppData%\Rog20Monitor\engine.log (scheduled task)
+//   Rog20Monitor --fans-test SECS  fan control only (settings.json "fans", forced on) for SECS seconds, printing
+//                                each second; no screens. For trying curves or the watchdog without the engine.
 //   Rog20Monitor --quit          ask the running engine to exit cleanly and wait for it. Use this instead of
 //                                killing it: a kill mid-frame leaves a screen holding half a JPEG, which has
 //                                wedged an AIO screen until its USB cable was replugged.
 
 if (args.Contains("--quit")) return QuitRunningEngine();
+// Fans: the watchdog the engine starts for itself (FanController.cs); it never touches the screens.
+int watchdogArg = Array.IndexOf(args, "--fan-watchdog");
+if (watchdogArg >= 0 && watchdogArg + 1 < args.Length) return FanController.RunWatchdog(int.Parse(args[watchdogArg + 1]));
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
-int fps = 24, pollMs = 250, benchSecs = 0, brightDay = 100, brightNight = 30, offAfterMin = 0;
+int fps = 24, pollMs = 250, benchSecs = 0, fansTestSecs = 0, brightDay = 100, brightNight = 30, offAfterMin = 0;
 bool framesDebug = false, native = false;
 string apkPath = Path.Combine(AppContext.BaseDirectory, "Rog20Screen.apk");
 float scale = 0.5f;
@@ -57,6 +62,7 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--apk" && i + 1 < args.Length) apkPath = args[++i];
     else if (args[i] == "--preview" && i + 1 < args.Length) previewDir = args[++i];
     else if (args[i] == "--bench" && i + 1 < args.Length) benchSecs = Math.Max(1, int.Parse(args[++i]));
+    else if (args[i] == "--fans-test" && i + 1 < args.Length) fansTestSecs = Math.Max(1, int.Parse(args[++i]));
     else if (args[i] == "--render" && i + 1 < args.Length && args[i + 1] is "gpu" or "cpu") renderMode = args[++i];
     else if (args[i] == "--jpeg" && i + 1 < args.Length && args[i + 1] is "turbo" or "skia") jpegMode = args[++i];
     else if (args[i] == "--fps" && i + 1 < args.Length) fps = Math.Clamp(int.Parse(args[++i]), 1, 30);
@@ -101,6 +107,26 @@ using var frameStats = new FrameStats();
 if (args.Contains("--list-sensors"))
 {
     foreach (var line in sensors.ListAll()) Console.WriteLine(line);
+    return 0;
+}
+if (fansTestSecs > 0)
+{
+    var fs = engine.Settings.Clone().Fans;
+    fs.Enabled = true;
+    using var test = new FanController(sensors, fs);
+    for (int s = 0; s < fansTestSecs * 4; s++)
+    {
+        sensors.Read();
+        test.Tick();
+        if (s % 4 == 0)
+        {
+            var st = test.Status();
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + string.Join("  ", st.Channels.Select(c => $"{c.Name} {c.Target:0}>{c.Duty:0}/{c.Reported:0}% {c.Rpm:0}rpm"))
+                              + (st.Error != null ? $"  ERROR {st.Error}" : ""));
+            Console.WriteLine("         " + string.Join("  ", st.Curves.Select(c => $"{c.Name} {c.Temp:0.0}({c.Used:0.0})>{c.Output:0}")));
+        }
+        Thread.Sleep(250);
+    }
     return 0;
 }
 var state = new DashboardState();
@@ -255,7 +281,7 @@ if (benchSecs == 0)
         Console.WriteLine($"{args[send + 2]} {args[send + 3]} -> {target.Name}: {target.SendCommand(args[send + 2], args[send + 3])}");
         return 0;
     }
-    if (screens.Count == 0)
+    if (screens.Count == 0 && !engine.Settings.Fans.Enabled && !engine.Settings.Rgb.Enabled)
     {
         Console.Error.WriteLine(AsusScreen.HidDisabled ? "HID disabled by ROG20_NO_HID=1" : "no ROG Edition 20 screens found");
         return 1;
@@ -369,6 +395,13 @@ engine.Changed += s =>
     if (power != null) power.OffAfter = TimeSpan.FromMinutes(s.OffAfterMinutes);
     if (power is not { Active: false }) SetBrightness();
 };
+// Fans: curves from settings.json, run from the sensor loop below on the same LHM instance (FanController.cs).
+using var fans = benchSecs == 0 ? new FanController(sensors, engine.Settings.Fans) : null;
+if (fans != null)
+{
+    engine.FanStatus = fans.Status;
+    engine.Changed += s => fans.Apply(s.Fans);
+}
 engine.StartControl();
 
 var sensorLoop = Task.Run(async () =>
@@ -389,6 +422,7 @@ var sensorLoop = Task.Run(async () =>
             state.Game = game;
             Snapshot snap;
             using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
+            fans?.Tick(); // Fans: once a second, on this thread (LHM isn't thread-safe)
 
             if (links.Count > 0 || engine.HasClients) // UI: the control app previews from the same lines
             {

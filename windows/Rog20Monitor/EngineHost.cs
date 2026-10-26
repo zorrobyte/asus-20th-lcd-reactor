@@ -87,6 +87,7 @@ public sealed class EngineHost : IDisposable
     public Func<IEnumerable<string>> Screens { get; set; } = () => [];
     public Func<IEnumerable<string>> NativeScreens { get; set; } = () => [];
     public int Brightness { get; set; } = -1;
+    public Func<FanStatus?> FanStatus { get; set; } = () => null; // Fans: FanController.Status
 
     /// <param name="cli">The values Program parsed; only those whose flag appears in <paramref name="args"/> are used.</param>
     /// <param name="idle">--idle: monitor, theme or cycle.</param>
@@ -412,6 +413,7 @@ public sealed class EngineHost : IDisposable
             SettingsPath = SettingsPath,
             SettingsError = SettingsError,
             CliOverrides = _overrides.Select(o => o.Name).ToArray(),
+            Fans = FanStatus(),
             RestartNeeded = [.. s.Scale != _startScale ? ["scale"] : Array.Empty<string>(), .. s.Native != _startNative ? ["native"] : Array.Empty<string>()],
         };
         lock (_gate)
