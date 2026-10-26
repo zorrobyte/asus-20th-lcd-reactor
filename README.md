@@ -107,7 +107,6 @@ Original art drawn in code; the catchphrases are the internet's. The numbers are
 |---|---|---|---|
 | **This Is Fine**: a mug in a bowler hat, sipping coffee while the room burns with CPU temperature | <img src="docs/scenes/meme-fine-aio.gif" width="230"> | **Download More RAM**: a retro download dialog fetching RAM from the cloud, urged on by real memory use | <img src="docs/scenes/meme-ram-aio.gif" width="230"> |
 | **Stonks**: $CPU as a candlestick chart, analyst ratings and a STONKS / NOT STONKS verdict | <img src="docs/scenes/meme-stonks-aio.gif" width="230"> | **Task Failed Successfully**: absurd error dialogs built from live readings, clicked away one by one | <img src="docs/scenes/meme-errors-aio.gif" width="230"> |
-| **Fans Go Brrr**: the pump and radiator fans as cartoon machines; the BRRR is the gauge | <img src="docs/scenes/meme-brrr-aio.gif" width="230"> | | |
 
 ## Hardware
 
