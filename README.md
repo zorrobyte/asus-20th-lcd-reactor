@@ -68,7 +68,6 @@ app's gallery or playlists.
 | **VRAM**: 16 GDDR7 packages around the die filling with use, tinted by junction temperature, traffic on the traces | <img src="docs/scenes/vram-gpu.gif" width="420"> |
 | **Boost**: the live voltage/frequency curve building up over time, power limit and temperature, and a best guess at what's holding the clocks back | <img src="docs/scenes/boost-gpu.gif" width="420"> |
 | **Engines**: 3D, memory controller, NVENC, NVDEC, copy and bus load, and a PCIe 5.0 x16 link panel, for streamers and creators | <img src="docs/scenes/engines-gpu.gif" width="420"> |
-| **Astral Cooling**: the card's three fans at real relative speeds (the middle one counter-rotating), duty, 0 dB mode, and a GPU "keeping up?" verdict | <img src="docs/scenes/astral-cooling-gpu.gif" width="420"> |
 
 ### Ryujin 360 AIO (top screen above bottom)
 
