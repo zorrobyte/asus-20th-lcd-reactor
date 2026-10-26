@@ -18,6 +18,18 @@
             <Setter Property="Background" Value="{StaticResource Edge}" />
             <Setter Property="Margin" Value="0,18" />
         </Style>
+        <!-- Heads a column of cards. -->
+        <Style x:Key="Group" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Display}" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Foreground" Value="{StaticResource Faint}" />
+            <Setter Property="Margin" Value="2,0,0,10" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="Foreground" Value="{StaticResource Faint}" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+        </Style>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -25,7 +37,7 @@
             <Grid Margin="0,0,0,24">
                 <StackPanel>
                     <TextBlock Text="SETTINGS" Style="{StaticResource PageTitle}" />
-                    <TextBlock Text="Saved to settings.json; the engine picks changes up within a second." Style="{StaticResource PageSubtitle}" />
+                    <TextBlock Text="Changes apply as you make them." Style="{StaticResource PageSubtitle}" />
                 </StackPanel>
                 <TextBlock Text="{Binding SaveText}" Style="{StaticResource SaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                            MaxWidth="360" TextTrimming="CharacterEllipsis" ToolTip="{Binding SaveText}" />
@@ -48,12 +60,114 @@
                     <ColumnDefinition />
                 </Grid.ColumnDefinitions>
 
-                <!-- ============================================ left column -->
+                <!-- ============================================ left column: the app and the rig -->
                 <StackPanel>
+                    <TextBlock Text="GENERAL" Style="{StaticResource Group}" />
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                        <StackPanel>
+                            <TextBlock Text="STARTUP" Style="{StaticResource Eyebrow}" Margin="0,0,0,16" />
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding EngineAtLogon}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xEA18;" Style="{StaticResource Glyph}" FontSize="13" Foreground="{StaticResource Gold}" Margin="0,1,8,0"
+                                                   ToolTip="Needs administrator rights" />
+                                        <TextBlock Text="Start the engine with Windows" Style="{StaticResource Label}" />
+                                    </StackPanel>
+                                    <TextBlock Text="Runs at logon as administrator without a prompt each time. Windows asks once to change this."
+                                               Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </CheckBox>
+                            <Border Style="{StaticResource Rule}" />
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding AppAtLogon}">
+                                <StackPanel>
+                                    <TextBlock Text="Start this app with Windows" Style="{StaticResource Label}" />
+                                    <TextBlock Text="Opens in the notification area." Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                        <StackPanel>
+                            <TextBlock Text="SHOW NOW" Style="{StaticResource Eyebrow}" />
+                            <TextBlock Text="How long a scene you pick with Show now (or ▶ in the library) stays on before the playlist takes over again."
+                                       Style="{StaticResource Caption}" Margin="0,4,0,16" />
+                            <Border Style="{StaticResource SegmentBar}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Style="{StaticResource Segment}" Content="1 min" GroupName="hold"
+                                                 IsChecked="{Binding HoldSeconds, Converter={StaticResource Equals}, ConverterParameter=60, Mode=OneWay}"
+                                                 Command="{Binding SetHold}" CommandParameter="60" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="10 min" GroupName="hold"
+                                                 IsChecked="{Binding HoldSeconds, Converter={StaticResource Equals}, ConverterParameter=600, Mode=OneWay}"
+                                                 Command="{Binding SetHold}" CommandParameter="600" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="1 hour" GroupName="hold"
+                                                 IsChecked="{Binding HoldSeconds, Converter={StaticResource Equals}, ConverterParameter=3600, Mode=OneWay}"
+                                                 Command="{Binding SetHold}" CommandParameter="3600" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="Until resumed" GroupName="hold"
+                                                 IsChecked="{Binding HoldSeconds, Converter={StaticResource Equals}, ConverterParameter=0, Mode=OneWay}"
+                                                 Command="{Binding SetHold}" CommandParameter="0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                        <StackPanel>
+                            <TextBlock Text="COOLING AND LIGHTING" Style="{StaticResource Eyebrow}" Margin="0,0,0,16" />
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Fans.Enabled}">
+                                <StackPanel>
+                                    <TextBlock Text="Fan control" Style="{StaticResource Label}" />
+                                    <TextBlock Text="The engine sets every fan from its curves (see Fans). Off: the BIOS runs them." Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </CheckBox>
+                            <Border Style="{StaticResource Rule}" />
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Rgb.Enabled}">
+                                <StackPanel>
+                                    <TextBlock Text="RGB lighting" Style="{StaticResource Label}" />
+                                    <TextBlock Text="The engine drives the lights through OpenRGB (see RGB). Off: they're left as they are." Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </CheckBox>
+                            <Grid Margin="0,16,0,0" DataContext="{Binding Rgb}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="90" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="OpenRGB server" Style="{StaticResource Caption}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding Host, UpdateSourceTrigger=LostFocus}" KeyDown="OnEnterCommits" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Port" Style="{StaticResource Caption}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding PortText, UpdateSourceTrigger=LostFocus}" KeyDown="OnEnterCommits" TextAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="{Binding Rgb.ServerText}" Style="{StaticResource Hint}"
+                                       Visibility="{Binding Rgb.ServerText, Converter={StaticResource VisibleWhen}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="SETTINGS FILE" Style="{StaticResource Eyebrow}" Margin="0,0,0,10" />
+                            <TextBlock Text="{Binding SettingsPathText}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{StaticResource Dim}"
+                                       TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <Button Style="{StaticResource BtnSecondary}" Content="Show in Explorer" Command="{Binding OpenSettingsFolder}" />
+                                <Button Style="{StaticResource BtnGhost}" Content="Reset everything…" Command="{Binding ResetSettings}" Margin="10,0,0,0"
+                                        ToolTip="Playlists, screens, fans and RGB back to their defaults" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============================================ right column: the screens -->
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="SCREENS" Style="{StaticResource Group}" />
                     <Border Style="{StaticResource Card}" Margin="0,0,0,24">
                         <StackPanel>
                             <TextBlock Text="BRIGHTNESS" Style="{StaticResource Eyebrow}" />
-                            <TextBlock Text="Follows daylight: day level between sunrise and sunset, night level otherwise, with a 45-minute fade around each."
+                            <TextBlock Text="Day level from sunrise to sunset, night level otherwise, with a 45-minute fade between them."
                                        Style="{StaticResource Caption}" Margin="0,4,0,18" />
                             <Grid>
                                 <TextBlock Text="Day" Style="{StaticResource SettingLabel}" />
@@ -65,43 +179,38 @@
                                 <TextBlock Style="{StaticResource SettingValue}"><Run Text="{Binding BrightnessNight, Mode=OneWay}" /><Run Text=" %" FontSize="14" /></TextBlock>
                             </Grid>
                             <Slider Minimum="0" Maximum="100" Value="{Binding BrightnessNight}" Margin="0,6,0,0" />
-                            <TextBlock Text="Sunrise and sunset come from a table for Kokomo, Indiana (Daylight.cs)." Style="{StaticResource Caption}"
-                                       Foreground="{StaticResource Faint}" Margin="0,16,0,0" />
+                            <TextBlock Text="Sunrise and sunset times are for Kokomo, Indiana." Style="{StaticResource Hint}" Margin="0,16,0,0" />
                         </StackPanel>
                     </Border>
 
                     <Border Style="{StaticResource Card}" Margin="0,0,0,24">
                         <StackPanel>
                             <TextBlock Text="SCREEN CARE" Style="{StaticResource Eyebrow}" />
-                            <TextBlock Text="The panels are AMOLED: while the PC is locked, asleep or idle they always go black."
+                            <TextBlock Text="The panels are AMOLED, so they always go black while the PC is locked, asleep or idle."
                                        Style="{StaticResource Caption}" Margin="0,4,0,18" />
                             <Grid>
-                                <TextBlock Text="Screens off after no input for" Style="{StaticResource SettingLabel}" />
+                                <TextBlock Text="Off after no input for" Style="{StaticResource SettingLabel}" />
                                 <TextBlock Text="{Binding OffAfterText}" Style="{StaticResource SettingValue}" />
                             </Grid>
                             <Slider Minimum="0" Maximum="60" Value="{Binding OffAfterMinutes}" Margin="0,6,0,0" />
-                            <TextBlock Text="Not while a game runs (controller input doesn't count as input). 0 = never." Style="{StaticResource Caption}"
-                                       Foreground="{StaticResource Faint}" Margin="0,8,0,0" />
+                            <TextBlock Text="Never while a game runs, since controller input doesn't count. 0 = with the monitor." Style="{StaticResource Hint}" />
                             <Border Style="{StaticResource Rule}" />
                             <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding PixelShift}">
                                 <StackPanel>
-                                    <TextBlock Text="OLED pixel shift" Style="{StaticResource Label}" />
-                                    <TextBlock Text="Moves everything along a slow ±14 px path so edges never sit still." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Pixel shift" Style="{StaticResource Label}" />
+                                    <TextBlock Text="Drifts everything along a slow ±14 px path so no edge sits still." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
                     </Border>
-                </StackPanel>
 
-                <!-- ============================================ right column -->
-                <StackPanel Grid.Column="2">
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                    <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="STREAMING" Style="{StaticResource Eyebrow}" />
                             <TextBlock Text="Frames are drawn on the PC and sent to each screen as JPEG over USB." Style="{StaticResource Caption}"
                                        Margin="0,4,0,18" />
                             <Grid>
-                                <TextBlock Text="Frames per second" Style="{StaticResource SettingLabel}" />
+                                <TextBlock Text="Frame rate" Style="{StaticResource SettingLabel}" />
                                 <TextBlock Style="{StaticResource SettingValue}"><Run Text="{Binding Fps, Mode=OneWay}" /><Run Text=" fps" FontSize="14" /></TextBlock>
                             </Grid>
                             <Slider Minimum="5" Maximum="30" Value="{Binding Fps}" Margin="0,6,0,0" />
@@ -121,8 +230,7 @@
                                                  IsChecked="{Binding ScaleText, Converter={StaticResource Equals}, ConverterParameter=1}" />
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="The screens decode JPEGs themselves: 0.5 shows ~23 fps, 1.0 only ~8." Style="{StaticResource Caption}"
-                                       Foreground="{StaticResource Faint}" Margin="0,8,0,0" />
+                            <TextBlock Text="The screens decode the JPEGs themselves: 0.5 reaches ~23 fps, 1.0 only ~8." Style="{StaticResource Hint}" />
                             <Border Style="{StaticResource Rule}" />
                             <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Native}">
                                 <StackPanel>
@@ -138,50 +246,14 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Scale and native rendering apply when the engine restarts." Style="{StaticResource Caption}"
+                                    <TextBlock Text="Restart the engine to apply the new scale or rendering." Style="{StaticResource Caption}"
                                                Foreground="{StaticResource Text}" VerticalAlignment="Center" Margin="0,0,16,0" />
                                     <Button Grid.Column="1" Style="{StaticResource BtnPrimary}" Content="Restart engine" Command="{Binding RestartEngine}"
-                                            Padding="12,6" ToolTip="Quits the engine and starts it again" />
+                                            Padding="12,6" />
                                 </Grid>
                             </Border>
-                            <TextBlock Text="Scale and native rendering apply at the engine's next start." Style="{StaticResource Caption}"
-                                       Foreground="{StaticResource Faint}" Margin="0,10,0,0"
+                            <TextBlock Text="Scale and native rendering apply when the engine next starts." Style="{StaticResource Hint}" Margin="0,10,0,0"
                                        Visibility="{Binding RestartNeeded, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,24">
-                        <StackPanel>
-                            <TextBlock Text="STARTUP" Style="{StaticResource Eyebrow}" Margin="0,0,0,16" />
-                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding EngineAtLogon}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xEA18;" Style="{StaticResource Glyph}" FontSize="13" Foreground="{StaticResource Gold}" Margin="0,1,8,0" />
-                                        <TextBlock Text="Start the engine with Windows" Style="{StaticResource Label}" />
-                                    </StackPanel>
-                                    <TextBlock Text="A scheduled task (Rog20Monitor) at logon with highest privileges, so no prompt each time. Windows asks once to change it."
-                                               Style="{StaticResource Caption}" />
-                                </StackPanel>
-                            </CheckBox>
-                            <Border Style="{StaticResource Rule}" />
-                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding AppAtLogon}">
-                                <StackPanel>
-                                    <TextBlock Text="Start this app with Windows" Style="{StaticResource Label}" />
-                                    <TextBlock Text="Starts in the notification area. No admin needed." Style="{StaticResource Caption}" />
-                                </StackPanel>
-                            </CheckBox>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="FILES" Style="{StaticResource Eyebrow}" Margin="0,0,0,10" />
-                            <TextBlock Text="{Binding SettingsPathText}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{StaticResource Dim}"
-                                       TextWrapping="Wrap" />
-                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <Button Style="{StaticResource BtnSecondary}" Content="Show in Explorer" Command="{Binding OpenSettingsFolder}" />
-                                <Button Style="{StaticResource BtnGhost}" Content="Reset to defaults" Command="{Binding ResetSettings}" Margin="10,0,0,0" />
-                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>

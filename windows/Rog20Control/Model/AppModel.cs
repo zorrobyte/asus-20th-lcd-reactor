@@ -130,17 +130,17 @@ public sealed class AppModel : Observable
         _ => "The screens aren't being driven. Previews show demo data and your playlists.",
     };
 
-    // Status bar
     public string RendererText => _status?.Renderer is { Length: > 0 } r ? ShortRenderer(r) : "—";
     public string ScreensText => _status == null ? "—" : _status.Screens.Length == 0 ? "none" : string.Join(" · ", _status.Screens);
     public string CpuText => _status == null ? "—" : $"{_status.CpuPercent:0.0} %";
-    public string GameText => _status?.Game is { Length: > 0 } g ? g : _status == null ? "—" : "None";
+    public string GameText => _status?.Game is { Length: > 0 } g ? g : _status == null ? "—" : "NONE";
+    public string GameDetail => _status?.Game is { Length: > 0 } ? (Gpu.GameAuto || Aio.GameAuto ? "Screens in Game mode" : "Game mode is off") : "Playlists are running";
     public string BrightnessText => _status is { Brightness: >= 0 } s ? (s.ScreensOn ? $"{s.Brightness} %" : "dark") : "—";
     public string GpuFpsText => _status?.Targets.GetValueOrDefault("gpu") is { } t ? $"{t.Fps:0.0} fps" : "—";
     public string AioFpsText => _status?.Targets.GetValueOrDefault("aio") is { } t ? $"{t.Fps:0.0} fps" : "—";
     public string UptimeText => _status == null ? "—" : Uptime(DateTime.UtcNow - _status.StartedUtc);
     public string PidText => _status == null ? "—" : _status.ProcessId.ToString();
-    public string ExeText => _status?.ExePath ?? Launcher.FindEngine(Prefs.EnginePath) ?? "Rog20Monitor.exe not found";
+    public string ExeText => _status?.ExePath is { Length: > 0 } exe ? exe : Launcher.FindEngine(Prefs.EnginePath) ?? "Rog20Monitor.exe not found";
     public string SettingsPathText => _settingsPath;
     public bool HasScreen(string name) => _status?.Screens.Contains(name) == true;
     public bool GpuConnected => HasScreen("gpu");
@@ -166,7 +166,7 @@ public sealed class AppModel : Observable
     }
 
     private void RaiseStatusNames() => Raise(nameof(Status), nameof(State), nameof(IsRunning), nameof(IsNotRunning), nameof(IsOffline), nameof(IsUnreachable), nameof(StateTitle),
-        nameof(StateDetail), nameof(RendererText), nameof(ScreensText), nameof(CpuText), nameof(GameText), nameof(BrightnessText),
+        nameof(StateDetail), nameof(RendererText), nameof(ScreensText), nameof(CpuText), nameof(GameText), nameof(GameDetail), nameof(BrightnessText),
         nameof(GpuFpsText), nameof(AioFpsText), nameof(UptimeText), nameof(PidText), nameof(ExeText), nameof(GpuConnected),
         nameof(AioTopConnected), nameof(AioBottomConnected), nameof(NativeText), nameof(Notice), nameof(HasNotice),
         nameof(OverridesText), nameof(HasOverrides), nameof(RestartNeeded), nameof(SettingsPathText));

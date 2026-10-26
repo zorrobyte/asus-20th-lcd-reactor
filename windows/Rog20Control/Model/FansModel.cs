@@ -76,8 +76,18 @@ public sealed class FansModel : Observable
         : _status.Active ? "DRIVING THE FANS"
         : _fans.Enabled ? "NOT DRIVING" : "OFF";
 
+    /// <summary>The Live page's tile.</summary>
+    public string Summary =>
+        !_fans.Enabled ? "OFF" : _status == null ? "WAITING" : HasError ? "PROBLEM" : _status.Active ? "ON" : "WAITING";
+
+    public string SummaryDetail =>
+        !_fans.Enabled ? "The BIOS runs the fans"
+        : _status == null ? "Starts with the engine"
+        : HasError ? Error!
+        : $"{Channels.Count} fans on curves";
+
     private void RaiseState() => Raise(nameof(HasStatus), nameof(Active), nameof(Error), nameof(HasError), nameof(EmptyText),
-        nameof(HasEmptyText), nameof(StateText));
+        nameof(HasEmptyText), nameof(StateText), nameof(Summary), nameof(SummaryDetail));
 
     // ---------------------------------------------------------------- load / status
     public void Load(FanSettings fans)
@@ -168,7 +178,7 @@ public sealed class FansModel : Observable
 
     private void DoResetToRig()
     {
-        if (MessageBox.Show("Replace every curve and channel with the rig tuning ported from FanControl (2026-10-21)? Your edits here are lost.",
+        if (MessageBox.Show("Replace every curve and channel with this rig's tuning? Your edits here are lost.",
                 "Rog20 Control", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         var rig = FanSettings.Rig();
         rig.Enabled = _fans.Enabled; // a reset restores the tuning, it doesn't hand the fans to or from the engine
@@ -212,7 +222,7 @@ public sealed class FanChannelModel : Observable
 
     public bool IsExpanded { get => _isExpanded; set => Set(ref _isExpanded, value); }
 
-    public string CurvesText => Channel.Curves.Count == 0 ? "No curves: runs at its minimum" : string.Join("  ·  ", Channel.Curves);
+    public string CurvesText => Channel.Curves.Count == 0 ? "No curves: runs at full speed" : string.Join("  ·  ", Channel.Curves);
 
     // Live
     public string TargetText => FansModel.Pct(_status?.Target ?? float.NaN);

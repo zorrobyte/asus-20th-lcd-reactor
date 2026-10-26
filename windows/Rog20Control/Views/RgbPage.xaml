@@ -271,7 +271,7 @@
             <Grid Margin="0,0,0,24">
                 <StackPanel>
                     <TextBlock Text="RGB" Style="{StaticResource PageTitle}" />
-                    <TextBlock Text="The engine drives the rig's lighting through the OpenRGB service. Saved to settings.json; the engine picks changes up within a second."
+                    <TextBlock Text="One effect across every device OpenRGB sees, or a hardware mode per device. Changes apply as you make them."
                                Style="{StaticResource PageSubtitle}" MaxWidth="760" HorizontalAlignment="Left" />
                 </StackPanel>
                 <TextBlock Text="{Binding SaveText}" Style="{StaticResource SaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -322,6 +322,9 @@
                                             <DataTrigger Binding="{Binding Rgb.HasError}" Value="True">
                                                 <Setter Property="Fill" Value="{StaticResource Bad}" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding Rgb.Enabled}" Value="False">
+                                                <Setter Property="Fill" Value="{StaticResource Faint}" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Ellipse.Style>
@@ -332,22 +335,16 @@
                 </Grid>
             </Border>
 
-            <Grid Margin="0,0,0,24">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="24" />
-                    <ColumnDefinition />
-                </Grid.ColumnDefinitions>
-
+            <StackPanel Margin="0,0,0,24">
                 <!-- Effect -->
-                <Border Style="{StaticResource Card}" Padding="22,20,12,10">
+                <Border Style="{StaticResource Card}" Padding="22,20,12,10" Margin="0,0,0,24">
                     <StackPanel>
                         <TextBlock Text="EFFECT" Style="{StaticResource Eyebrow}" />
                         <TextBlock Text="What the engine shows on every device that follows it." Style="{StaticResource Caption}" Margin="0,4,0,16" />
                         <ItemsControl ItemsSource="{Binding Rgb.Effects}" ItemTemplate="{StaticResource EffectCard}" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <UniformGrid Columns="2" />
+                                    <UniformGrid Columns="4" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                         </ItemsControl>
@@ -355,12 +352,19 @@
                 </Border>
 
                 <!-- The effect's options -->
-                <Border Grid.Column="2" Style="{StaticResource Card}">
-                    <StackPanel DataContext="{Binding Rgb}">
-                        <TextBlock Text="OPTIONS" Style="{StaticResource Eyebrow}" />
-
-                        <TextBlock Text="Every LED that follows the engine is dark." Style="{StaticResource Caption}" Margin="0,4,0,0"
-                                   Visibility="{Binding IsOff, Converter={StaticResource VisibleWhen}}" />
+                <Border Style="{StaticResource Card}">
+                    <Grid DataContext="{Binding Rgb}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition />
+                            <ColumnDefinition Width="40" />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.ColumnSpan="3" Text="OPTIONS" Style="{StaticResource Eyebrow}" />
+                        <StackPanel Grid.Row="1" Grid.Column="2">
 
                         <!-- Colours -->
                         <StackPanel Margin="0,14,0,0" Visibility="{Binding UsesColor, Converter={StaticResource VisibleWhen}}">
@@ -418,9 +422,13 @@
                                        Foreground="{StaticResource Faint}" Margin="0,8,0,0" />
                         </StackPanel>
 
+                        </StackPanel>
+
                         <!-- Brightness and speed -->
-                        <StackPanel Visibility="{Binding UsesBrightness, Converter={StaticResource VisibleWhen}}">
-                            <Border Style="{StaticResource Rule}" />
+                        <StackPanel Grid.Row="1">
+                        <TextBlock Text="Every LED that follows the engine is dark." Style="{StaticResource Caption}" Margin="0,4,0,0"
+                                   Visibility="{Binding IsOff, Converter={StaticResource VisibleWhen}}" />
+                        <StackPanel Margin="0,14,0,0" Visibility="{Binding UsesBrightness, Converter={StaticResource VisibleWhen}}">
                             <Grid>
                                 <TextBlock Text="Brightness" Style="{StaticResource SettingLabel}" />
                                 <TextBlock Style="{StaticResource SettingValue}"><Run Text="{Binding Brightness, Mode=OneWay}" /><Run Text=" %" FontSize="14" /></TextBlock>
@@ -435,9 +443,10 @@
                             <Slider Minimum="-1" Maximum="1" TickFrequency="0.01" Value="{Binding SpeedPosition}" Margin="0,6,0,0" />
                             <TextBlock Text="1× is a cycle in about 10 seconds." Style="{StaticResource Caption}" Foreground="{StaticResource Faint}" Margin="0,8,0,0" />
                         </StackPanel>
-                    </StackPanel>
+                        </StackPanel>
+                    </Grid>
                 </Border>
-            </Grid>
+            </StackPanel>
 
             <!-- LED painter (the custom effect) -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,24" Visibility="{Binding Rgb.UsesCustom, Converter={StaticResource VisibleWhen}}">

@@ -17,4 +17,7 @@ public partial class LivePage : UserControl
         var screen = (ScreenModel)button.Tag;
         Menus.Scenes(button, screen, id => App.Model!.ShowNow(screen.Target, id));
     }
+
+    private void OnOpen(object sender, RoutedEventArgs e) =>
+        (Window.GetWindow(this) as MainWindow)?.Navigate((string)((Button)sender).Tag);
 }

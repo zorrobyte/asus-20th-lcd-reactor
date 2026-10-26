@@ -39,6 +39,7 @@ public sealed class ScreenModel : Observable
         Add = new Command(id => AddScene((string)id!));
         ShowNow = new Command(id => _app.ShowNow(Target, (string)id!));
         Resume = new Command(() => _app.Resume(Target));
+        Library = _app.Scenes.Where(s => s.Scene.Supports(Kind)).Select(s => new LibraryItem(this, s)).ToArray();
     }
 
     public string Target { get; }
@@ -51,6 +52,11 @@ public sealed class ScreenModel : Observable
     public IEnumerable<SceneInfo> Available => _app.Scenes.Where(s => s.Scene.Supports(Kind));
 
     public ObservableCollection<EntryModel> Entries { get; } = [];
+
+    /// <summary>The scenes this screen can show, each knowing how often the playlist uses it.</summary>
+    public LibraryItem[] Library { get; }
+
+    public string LibraryText => $"{Library.Length} scenes for the {(Target == "aio" ? "AIO pair" : "5090 panel")}";
 
     public Command Add { get; }
     public Command ShowNow { get; }
@@ -181,7 +187,8 @@ public sealed class ScreenModel : Observable
     private void Renumber()
     {
         for (int i = 0; i < Entries.Count; i++) Entries[i].SetPosition(i, Entries.Count);
-        Raise(nameof(IsEmpty));
+        foreach (var item in Library) item.Count = Entries.Count(e => e.SceneId == item.Id);
+        Raise(nameof(IsEmpty), nameof(CycleText));
     }
 
     /// <summary>Writes the playlist back into the settings and schedules a save.</summary>
@@ -194,6 +201,39 @@ public sealed class ScreenModel : Observable
         Raise(nameof(CycleText));
         _app.SettingsChanged();
     }
+}
+
+/// <summary>A scene in a screen's library, with how many times that screen's playlist has it.</summary>
+public sealed class LibraryItem : Observable
+{
+    private int _count;
+
+    public LibraryItem(ScreenModel screen, SceneInfo scene)
+    {
+        Screen = screen;
+        Scene = scene;
+        Add = new Command(() => screen.AddScene(scene.Id));
+        Show = new Command(() => screen.ShowNow.Execute(scene.Id));
+    }
+
+    public ScreenModel Screen { get; }
+    public SceneInfo Scene { get; }
+    public string Id => Scene.Id;
+    public string Target => Screen.Target;
+    public string Title => Scene.Title;
+    public string Description => Scene.Description;
+    public bool RequiresGame => Scene.RequiresGame;
+    public Command Add { get; }
+    public Command Show { get; }
+
+    public int Count
+    {
+        get => _count;
+        set { if (Set(ref _count, value)) Raise(nameof(InPlaylist), nameof(CountText)); }
+    }
+
+    public bool InPlaylist => _count > 0;
+    public string CountText => _count > 1 ? $"IN PLAYLIST ×{_count}" : "IN PLAYLIST";
 }
 
 /// <summary>One row of a playlist.</summary>
@@ -221,7 +261,8 @@ public sealed class EntryModel : Observable
     public string SceneId => Entry.Scene;
     private IScene? Scene => SceneRegistry.Lookup(Entry.Scene, _screen.Kind);
     public string Name => (Scene?.Name ?? $"Unknown scene \"{Entry.Scene}\"").ToUpperInvariant();
-    public string Detail => Scene == null ? "Not available on this screen; shows the monitor" : Scene.Id == Entry.Scene ? Scene.Id : $"{Entry.Scene} → {Scene.Id}";
+    /// <summary>Only set when something's off: the scene is missing, or stands in for an old id.</summary>
+    public string Detail => Scene == null ? "Not available on this screen; shows the monitor" : Scene.Id == Entry.Scene ? "" : $"Shows {Scene.Name} (was \"{Entry.Scene}\")";
     public string Number { get => _number; private set => Set(ref _number, value); }
 
     public Command Up { get; }

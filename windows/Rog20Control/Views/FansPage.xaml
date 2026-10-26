@@ -230,7 +230,7 @@
             <Grid Margin="0,0,0,24">
                 <StackPanel>
                     <TextBlock Text="FANS" Style="{StaticResource PageTitle}" />
-                    <TextBlock Text="The engine reads the sensors and sets every fan header from its curves, as FanControl did. Saved to settings.json; the engine picks changes up within a second."
+                    <TextBlock Text="Each fan follows one or more temperature curves; with several, the fastest wins. Changes apply as you make them."
                                Style="{StaticResource PageSubtitle}" MaxWidth="760" HorizontalAlignment="Left" />
                 </StackPanel>
                 <TextBlock Text="{Binding SaveText}" Style="{StaticResource SaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -446,13 +446,13 @@
 
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource BtnSecondary}" Command="{Binding Fans.ResetToRig}"
-                        ToolTip="The curves and channels ported from FanControl on 2026-10-21">
+                        ToolTip="This rig's tuned curves and channels">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE777;" Style="{StaticResource Glyph}" FontSize="13" Margin="0,0,10,0" />
                         <TextBlock Text="Reset to rig tuning" />
                     </StackPanel>
                 </Button>
-                <TextBlock Text="Restores the curves and channels ported from FanControl. The switch above stays as it is." Style="{StaticResource Caption}"
+                <TextBlock Text="Restores this rig's tuned curves and channels. Fan control stays on or off as it is." Style="{StaticResource Caption}"
                            Foreground="{StaticResource Faint}" VerticalAlignment="Center" Margin="16,0,0,0" />
             </StackPanel>
         </StackPanel>

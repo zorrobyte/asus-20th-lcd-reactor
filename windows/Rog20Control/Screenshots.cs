@@ -38,18 +38,19 @@ public static class Screenshots
 
         // Give the engine connection and the smoothed values a few seconds to settle.
         await Task.Delay(5000);
-        foreach (var page in new[] { "LIVE", "SCENES", "PLAYLISTS", "FANS", "RGB", "SETTINGS", "ENGINE" })
+        foreach (var page in new[] { "LIVE", "SCENES", "FANS", "RGB", "SETTINGS", "ENGINE" })
         {
             window.Navigate(page);
             await Task.Delay(1500);
             string name = page.ToLowerInvariant();
             Save(window, Path.Combine(dir, $"{name}.png"));
             if (page is "FANS" or "RGB") SaveFull(window, Path.Combine(dir, $"{name}-full.png"));
-            if (page == "SCENES" && window.Page.Content is GalleryPage gallery)
+            if (page == "SCENES" && window.Page.Content is ScenesPage scenes)
             {
-                gallery.Select("clock");
+                scenes.Pick("aio");
                 await Task.Delay(1500);
-                Save(window, Path.Combine(dir, "scenes-detail.png"));
+                Save(window, Path.Combine(dir, "scenes-aio.png"));
+                scenes.Pick("gpu");
             }
             if (page == "FANS" && fakeEngine && App.Model is { Fans.Channels.Count: > 1 } m)
             {

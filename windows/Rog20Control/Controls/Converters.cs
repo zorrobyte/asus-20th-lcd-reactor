@@ -59,15 +59,6 @@ public sealed class Equals : IValueConverter
         value is true ? parameter! : Binding.DoNothing;
 }
 
-/// <summary>Gold border for the selected gallery card.</summary>
-public sealed class SelectedBorder : IMultiValueConverter
-{
-    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture) =>
-        (Brush)Application.Current.FindResource(values.Length == 2 && ReferenceEquals(values[0], values[1]) ? "Gold" : "Edge");
-
-    public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) => throw new NotSupportedException();
-}
-
 /// <summary>(fraction 0-1, width) -> fraction × width: the fill of a bar.</summary>
 public sealed class Fraction : IMultiValueConverter
 {

@@ -20,7 +20,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) => Navigate("LIVE");
     }
 
-    /// <summary>The page names: LIVE, SCENES, PLAYLISTS, FANS, RGB, SETTINGS, ENGINE.</summary>
+    /// <summary>The page names: LIVE, SCENES, FANS, RGB, SETTINGS, ENGINE.</summary>
     public void Navigate(string page)
     {
         foreach (RadioButton nav in Nav.Children)
@@ -29,8 +29,7 @@ public partial class MainWindow : Window
         {
             view = page switch
             {
-                "SCENES" => new GalleryPage(),
-                "PLAYLISTS" => new PlaylistsPage(),
+                "SCENES" => new ScenesPage(),
                 "FANS" => new FansPage(),
                 "RGB" => new RgbPage(),
                 "SETTINGS" => new SettingsPage(),

@@ -63,6 +63,38 @@ public sealed class RgbModel : Observable
         }
     }
 
+    /// <summary>The OpenRGB SDK server the engine talks to.</summary>
+    public string Host
+    {
+        get => _rgb.Host;
+        set
+        {
+            value = value.Trim();
+            if (value.Length > 0 && value != _rgb.Host)
+            {
+                _rgb.Host = value;
+                Changed();
+                RaiseState();
+            }
+            Raise(nameof(Host));
+        }
+    }
+
+    public string PortText
+    {
+        get => _rgb.Port.ToString();
+        set
+        {
+            if (int.TryParse(value, out int port) && port is > 0 and < 65536 && port != _rgb.Port)
+            {
+                _rgb.Port = port;
+                Changed();
+                RaiseState();
+            }
+            Raise(nameof(PortText));
+        }
+    }
+
     public string Effect
     {
         get => _rgb.Effect;
@@ -236,7 +268,24 @@ public sealed class RgbModel : Observable
         ? "From OpenRGB. Brightness scales the engine effect. A hardware mode runs on the device itself and survives sleep."
         : "Saved device settings. OpenRGB's full list shows while the engine is connected to it.";
 
-    private void RaiseState() => Raise(nameof(HasStatus), nameof(Connected), nameof(HasError), nameof(Error), nameof(EmptyText),
+    /// <summary>The Live page's tile.</summary>
+    public string Summary =>
+        !_rgb.Enabled ? "OFF" : _status == null ? "WAITING" : !_status.Connected ? "NO OPENRGB"
+        : (Effects.FirstOrDefault(e => e.Id == _rgb.Effect)?.Title ?? _rgb.Effect).ToUpperInvariant();
+
+    public string SummaryDetail =>
+        !_rgb.Enabled ? "Lighting is left as it is"
+        : _status == null ? "Starts with the engine"
+        : !_status.Connected ? $"Can't reach {_rgb.Host}:{_rgb.Port}"
+        : $"{_status.Devices.Count} device{(_status.Devices.Count == 1 ? "" : "s")}";
+
+    /// <summary>Under the server fields in Settings: whether the engine reaches it.</summary>
+    public string ServerText =>
+        !_rgb.Enabled || _status == null ? ""
+        : _status.Connected ? $"Connected: {_status.Devices.Count} device{(_status.Devices.Count == 1 ? "" : "s")}."
+        : "Not connected. Is the OpenRGB service running with its SDK server on?";
+
+    private void RaiseState() => Raise(nameof(Summary), nameof(SummaryDetail), nameof(ServerText), nameof(HasStatus), nameof(Connected), nameof(HasError), nameof(Error), nameof(EmptyText),
         nameof(HasEmptyText), nameof(StateText), nameof(ConnectionText), nameof(DevicesText), nameof(Profiles), nameof(HasProfiles),
         nameof(HasDevices));
 
@@ -249,7 +298,7 @@ public sealed class RgbModel : Observable
         SyncDevices();
         RaiseEffect();
         Raise(nameof(Enabled), nameof(Color), nameof(Color2), nameof(Brightness), nameof(SpeedPosition), nameof(SpeedText),
-            nameof(Profile), nameof(TempSensor), nameof(TempLowText), nameof(TempHighText), nameof(PaintColor));
+            nameof(Profile), nameof(TempSensor), nameof(TempLowText), nameof(TempHighText), nameof(PaintColor), nameof(Host), nameof(PortText));
         RaiseState();
         LedsChanged?.Invoke();
     }

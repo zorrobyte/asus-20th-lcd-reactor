@@ -17,13 +17,8 @@
                 <ColumnDefinition Width="248" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="34" />
-            </Grid.RowDefinitions>
-
             <!-- ======================================================== rail -->
-            <Border Grid.RowSpan="2" Background="{StaticResource Rail}" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,1,0">
+            <Border Background="{StaticResource Rail}" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <!-- Brand (inside the caption area, so it drags the window) -->
                     <Grid DockPanel.Dock="Top" Margin="24,26,20,30">
@@ -73,7 +68,6 @@
                     <StackPanel x:Name="Nav">
                         <RadioButton Style="{StaticResource NavItem}" Content="LIVE" Tag="&#xE7F4;" IsChecked="True" Checked="OnNav" x:Name="NavLive" />
                         <RadioButton Style="{StaticResource NavItem}" Content="SCENES" Tag="&#xF0E2;" Checked="OnNav" x:Name="NavScenes" />
-                        <RadioButton Style="{StaticResource NavItem}" Content="PLAYLISTS" Tag="&#xE8FD;" Checked="OnNav" x:Name="NavPlaylists" />
                         <RadioButton Style="{StaticResource NavItem}" Content="FANS" Tag="&#xE9CA;" Checked="OnNav" x:Name="NavFans" />
                         <RadioButton Style="{StaticResource NavItem}" Content="RGB" Tag="&#xE790;" Checked="OnNav" x:Name="NavRgb" />
                         <RadioButton Style="{StaticResource NavItem}" Content="SETTINGS" Tag="&#xE713;" Checked="OnNav" x:Name="NavSettings" />
@@ -97,36 +91,6 @@
                 </StackPanel>
             </Grid>
 
-            <!-- ======================================================== status bar -->
-            <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource Rail}" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,0">
-                <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center" TextElement.FontSize="12.5">
-                    <StackPanel.Resources>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{StaticResource Faint}" />
-                            <Setter Property="VerticalAlignment" Value="Center" />
-                        </Style>
-                        <Style x:Key="Val" TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{StaticResource Text}" />
-                            <Setter Property="Margin" Value="6,0,22,0" />
-                            <Setter Property="VerticalAlignment" Value="Center" />
-                        </Style>
-                    </StackPanel.Resources>
-                    <Ellipse Width="7" Height="7" Fill="{Binding State, Converter={StaticResource StateBrush}}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding StateTitle}" Style="{StaticResource Val}" Margin="8,0,22,0" />
-                    <TextBlock Text="SCREENS" FontFamily="{StaticResource Display}" FontWeight="Bold" />
-                    <TextBlock Text="{Binding ScreensText}" Style="{StaticResource Val}" />
-                    <TextBlock Text="5090" FontFamily="{StaticResource Display}" FontWeight="Bold" />
-                    <TextBlock Text="{Binding GpuFpsText}" Style="{StaticResource Val}" />
-                    <TextBlock Text="AIO" FontFamily="{StaticResource Display}" FontWeight="Bold" />
-                    <TextBlock Text="{Binding AioFpsText}" Style="{StaticResource Val}" />
-                    <TextBlock Text="CPU" FontFamily="{StaticResource Display}" FontWeight="Bold" />
-                    <TextBlock Text="{Binding CpuText}" Style="{StaticResource Val}" />
-                    <TextBlock Text="RENDERER" FontFamily="{StaticResource Display}" FontWeight="Bold" />
-                    <TextBlock Text="{Binding RendererText}" Style="{StaticResource Val}" />
-                    <TextBlock Text="GAME" FontFamily="{StaticResource Display}" FontWeight="Bold" />
-                    <TextBlock Text="{Binding GameText}" Style="{StaticResource Val}" />
-                </StackPanel>
-            </Border>
         </Grid>
     </Border>
 </Window>

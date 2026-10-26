@@ -37,7 +37,7 @@
 
         <StackPanel Grid.ColumnSpan="3" Margin="0,0,0,24">
             <TextBlock Text="ENGINE" Style="{StaticResource PageTitle}" />
-            <TextBlock Text="Rog20Monitor reads the sensors, draws the scenes and streams them to the screens. It runs as administrator."
+            <TextBlock Text="Rog20Monitor runs in the background as administrator: it reads the sensors, drives the screens, fans and RGB."
                        Style="{StaticResource PageSubtitle}" />
         </StackPanel>
 
@@ -118,6 +118,10 @@
                     <TextBlock Text="last 600 lines" Style="{StaticResource Caption}" Foreground="{StaticResource Faint}" HorizontalAlignment="Right" />
                 </Grid>
                 <Border Height="1" Background="{StaticResource Edge}" DockPanel.Dock="Top" />
+                <Grid>
+                <TextBlock Text="Nothing logged yet. Lines appear here while the engine runs." Style="{StaticResource Caption}"
+                           Foreground="{StaticResource Faint}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Visibility="{Binding Log.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}" />
                 <ListBox x:Name="LogList" ItemsSource="{Binding Log}" Background="Transparent" BorderThickness="0" Padding="14,10"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">
                     <ListBox.ItemContainerStyle>
@@ -138,6 +142,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                </Grid>
             </DockPanel>
         </Border>
     </Grid>
