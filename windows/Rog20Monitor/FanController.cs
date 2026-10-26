@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -19,15 +19,16 @@ namespace Rog20Monitor;
 ///   - the BIOS mode of each header is remembered in %ProgramData%\Rog20Monitor\fan-defaults.json, because a
 ///     channel found already in manual mode (after a crash, or taken from FanControl) can't tell us what it was;
 ///   - a watchdog process (<c>--fan-watchdog PID</c>, <see cref="RunWatchdog"/>) waits for the engine to exit and,
-///     if it died still holding fans (fans-owned.json left behind), hands them back the same way. It breaks away
-///     from the scheduled task's job object, so ending the task doesn't take the watchdog with it.
+///     if it died still holding fans (fans-owned-PID.json left behind), hands them back the same way. It's started through WMI, outside the
+///     scheduled task's job object, so ending the task doesn't take the watchdog with it.
 /// GPU fans need no remembered state: NvAPI's "auto" policy restores the card's own curve.
 /// </summary>
 public sealed class FanController : IDisposable
 {
     private static readonly string StateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Rog20Monitor");
     private static readonly string DefaultsPath = Path.Combine(StateDir, "fan-defaults.json");
-    private static readonly string OwnedPath = Path.Combine(StateDir, "fans-owned.json");
+    // Per engine process, so a test instance (--fans-test) and the real engine never clear each other's.
+    private static string OwnedPath(int pid) => Path.Combine(StateDir, $"fans-owned-{pid}.json");
 
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
 
@@ -239,10 +240,10 @@ public sealed class FanController : IDisposable
     {
         try
         {
-            if (_owned.Count == 0) File.Delete(OwnedPath);
-            else WriteAtomic(OwnedPath, JsonSerializer.Serialize(_owned.Keys.ToArray()));
+            if (_owned.Count == 0) File.Delete(OwnedPath(Environment.ProcessId));
+            else WriteAtomic(OwnedPath(Environment.ProcessId), JsonSerializer.Serialize(_owned.Keys.ToArray()));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"fans: {OwnedPath}: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"fans: {OwnedPath(Environment.ProcessId)}: {e.Message}"); }
     }
 
     private static void WriteAtomic(string path, string text)
@@ -266,11 +267,21 @@ public sealed class FanController : IDisposable
     }
 
     /// <summary>
-    /// Starts <paramref name="exe"/> outside our job object if the job allows it (Task Scheduler kills its whole
-    /// job when the task ends), hidden, with no handles inherited.
+    /// Starts <paramref name="exe"/> hidden and outside our job object: Task Scheduler runs the engine in a job
+    /// that refuses breakaway and is killed whole when the task ends. A process WMI creates is a child of
+    /// WmiPrvSE, in no job, with our (elevated) token. Failing that, try breakaway, then a plain child.
     /// </summary>
     private static Process StartDetached(string exe, string args)
     {
+        try
+        {
+            using var cls = new System.Management.ManagementClass("Win32_Process");
+            using var startup = new System.Management.ManagementClass("Win32_ProcessStartup").CreateInstance();
+            startup["ShowWindow"] = 0; // SW_HIDE
+            object?[] call = [$"\"{exe}\" {args}", null, startup, 0u]; // CommandLine, CurrentDirectory, ProcessStartupInformation, out ProcessId
+            if (Convert.ToUInt32(cls.InvokeMethod("Create", call)) == 0) return Process.GetProcessById(Convert.ToInt32(call[3]));
+        }
+        catch (Exception) { } // fall through
         const uint CreateBreakawayFromJob = 0x01000000, CreateNoWindow = 0x08000000;
         var si = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
         string cmd = $"\"{exe}\" {args}";
@@ -283,7 +294,7 @@ public sealed class FanController : IDisposable
     }
 
     /// <summary>
-    /// <c>--fan-watchdog PID</c>: waits for the engine to exit; if it left fans-owned.json behind (it didn't get
+    /// <c>--fan-watchdog PID</c>: waits for the engine to exit; if it left fans-owned-PID.json behind (it didn't get
     /// to hand them back), hands every listed channel back to the BIOS/driver. Returns the exit code.
     /// </summary>
     public static int RunWatchdog(int pid)
@@ -294,9 +305,10 @@ public sealed class FanController : IDisposable
             engine.WaitForExit();
         }
         catch (ArgumentException) { } // already gone
-        if (!File.Exists(OwnedPath)) return 0;
+        string owned = OwnedPath(pid);
+        if (!File.Exists(owned)) return 0;
         string[] ids;
-        try { ids = JsonSerializer.Deserialize<string[]>(File.ReadAllText(OwnedPath)) ?? []; }
+        try { ids = JsonSerializer.Deserialize<string[]>(File.ReadAllText(owned)) ?? []; }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { ids = []; }
         var log = Path.Combine(StateDir, "fan-watchdog.log");
         void Log(string line) { try { File.AppendAllText(log, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}\n"); } catch { } }
@@ -326,7 +338,7 @@ public sealed class FanController : IDisposable
                 }
                 sensor.Control!.SetDefault();
             }
-            File.Delete(OwnedPath);
+            File.Delete(owned);
         }
         catch (Exception e) { Log($"failed: {e}"); return 1; }
         finally { pc.Close(); }
