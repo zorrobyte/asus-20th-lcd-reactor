@@ -57,7 +57,7 @@ public sealed class FanSettings
     /// three 990 PROs it reaches), pump on CPU with a 35 % floor, the 5090's three fans on GPU core. The Memory
     /// Q-Fan (EF_FAN, on the board's EC) blows over the RAM and the two drives that aren't Samsungs (the WD SN850X,
     /// nvme 2, and the "PCIe SSD", nvme 3); it's tuned quiet, as the small fan whines up high, and the RAM has been
-    /// stress tested stable up to 75 °C (DDR5 limit 85 °C).
+    /// stress tested stable up to 75 Â°C (DDR5 limit 85 Â°C).
     /// </summary>
     public static FanSettings Rig()
     {

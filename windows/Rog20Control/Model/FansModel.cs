@@ -343,7 +343,7 @@ public sealed class FanCurveModel : Observable
         }
     }
 
-    /// <summary>The sensor's kind, for the curve list: CPU, GPU, NVME 4; RAM ×4 or NVME 2+3 for the hottest of a list.</summary>
+    /// <summary>The sensor's kind, for the curve list: CPU, GPU, NVME 4; RAM Ã—4 or NVME 2+3 for the hottest of a list.</summary>
     public string SensorShort
     {
         get
@@ -352,7 +352,7 @@ public sealed class FanCurveModel : Observable
             var kinds = ids.Select(Kind).Distinct().ToList();
             if (ids.Length <= 1) return kinds.FirstOrDefault() ?? "NO SENSOR";
             if (kinds.All(k => k.StartsWith("NVME "))) return "NVME " + string.Join("+", kinds.Select(k => k[5..]));
-            return kinds.Count == 1 ? $"{kinds[0]} ×{ids.Length}" : $"MAX OF {ids.Length}";
+            return kinds.Count == 1 ? $"{kinds[0]} Ã—{ids.Length}" : $"MAX OF {ids.Length}";
         }
     }
 
