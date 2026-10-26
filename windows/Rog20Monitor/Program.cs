@@ -416,6 +416,9 @@ using var rgb = benchSecs == 0 ? new RgbEngine() : null;
 rgb?.Apply(engine.Settings.Rgb);
 engine.Changed += s => rgb?.Apply(s.Rgb);
 if (rgb != null) engine.Rgb = rgb.Status;
+// Keyboard roller/dial: the BlackWidow's wheel events become volume keys (WheelRemap.cs); not in bench mode.
+using var wheel = benchSecs == 0 ? new WheelRemap(engine.Settings.Input) : null;
+engine.Changed += s => wheel?.Apply(s.Input);
 engine.StartControl();
 
 var sensorLoop = Task.Run(async () =>
