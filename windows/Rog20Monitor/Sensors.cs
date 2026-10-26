@@ -10,9 +10,11 @@ namespace Rog20Monitor;
 /// </summary>
 public sealed class Sensors : IDisposable
 {
-    // Board-specific Super I/O mapping (verify against BIOS/HWiNFO names: W_PUMP+, CPU_FAN, CPU_OPT).
+    // Board-specific Super I/O mapping, from ASUS's fan table for this board (FanInfo.data): Fan #1 CHA_FAN1,
+    // #2 CPU_FAN (the radiator fans, with CPU_OPT and AIO_POGO), #3 CHA_FAN2 (the blower), #4/#5 RAD_FAN1/2,
+    // #6 W_PUMP+1 (the pump), #7 W_PUMP+2.
     private const string PumpFan = "Fan #6";
-    private static readonly string[] RadiatorFanNames = ["Fan #2", "Fan #3"];
+    private static readonly string[] RadiatorFanNames = ["Fan #2"];
 
     private readonly Computer _pc = new()
     {

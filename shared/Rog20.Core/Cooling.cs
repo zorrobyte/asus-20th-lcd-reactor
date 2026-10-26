@@ -11,7 +11,8 @@ public sealed class CurvePoint
 }
 
 /// <summary>
-/// A temperature-to-duty curve on one LibreHardwareMonitor sensor (its identifier, as --list-sensors shows it).
+/// A temperature-to-duty curve on a LibreHardwareMonitor sensor (its identifier, as --list-sensors shows it), or on
+/// the hottest of several (identifiers separated by commas).
 /// Hysteresis as FanControl does it: a rise is followed after <see cref="ResponseUp"/> seconds, a fall only once
 /// the temperature has stayed <see cref="HysteresisDown"/> Â°C lower for <see cref="ResponseDown"/> seconds; a rise
 /// that reaches 100 % is followed at once.
@@ -53,7 +54,10 @@ public sealed class FanSettings
 
     /// <summary>
     /// This rig's tuning, ported from FanControl (2026-10-21): radiator = max(CPU, GPU), blower = max(GPU, the
-    /// three 990 PROs it reaches), pump on CPU with a 35 % floor, the 5090's three fans on GPU core.
+    /// three 990 PROs it reaches), pump on CPU with a 35 % floor, the 5090's three fans on GPU core. The Memory
+    /// Q-Fan (EF_FAN, on the board's EC) blows over the RAM and the two drives that aren't Samsungs (the WD SN850X,
+    /// nvme 2, and the "PCIe SSD", nvme 3); it's tuned quiet, as the small fan whines up high, and the RAM has been
+    /// stress tested stable up to 75 °C (DDR5 limit 85 °C).
     /// </summary>
     public static FanSettings Rig()
     {
@@ -73,6 +77,10 @@ public sealed class FanSettings
                 new() { Name = "Rad GPU", Sensor = gpu, Points = P(0, 0, 68, 0, 74, 15, 80, 40, 85, 80, 90, 100), ResponseUp = 3, ResponseDown = 20 },
                 new() { Name = "Blower GPU", Sensor = gpu, Points = P(0, 0, 58, 0, 64, 15, 70, 30, 76, 55, 82, 85, 86, 100), ResponseUp = 3, ResponseDown = 20 },
                 Nvme(1), Nvme(4), Nvme(5),
+                new() { Name = "Q-Fan RAM", Sensor = string.Join(", ", Enumerable.Range(0, 4).Select(i => $"/memory/dimm/{i}/temperature/0")),
+                        Points = P(0, 15, 50, 15, 56, 30, 62, 50, 68, 75, 74, 100), ResponseUp = 5, ResponseDown = 30 },
+                new() { Name = "Q-Fan NVMe", Sensor = "/nvme/2/temperature/0, /nvme/3/temperature/0",
+                        Points = P(0, 0, 55, 0, 62, 25, 68, 50, 74, 80, 78, 100), ResponseUp = 5, ResponseDown = 40 },
                 new() { Name = "GPU Core Fans", Sensor = gpu, Points = P(0, 0, 60, 0, 64, 22, 70, 40, 75, 60, 80, 85, 84, 100), ResponseUp = 3, ResponseDown = 20 },
             ],
             Channels =
@@ -81,6 +89,7 @@ public sealed class FanSettings
                 new() { Name = "Blower", Control = "/lpc/nct6701d/0/control/2", Curves = ["Blower GPU", "Blower NVMe1", "Blower NVMe4", "Blower NVMe5"],
                         StartPercent = 13, StopPercent = 7, StepUp = 30, StepDown = 5 },
                 new() { Name = "Pump", Control = "/lpc/nct6701d/0/control/5", Curves = ["Pump CPU"], MinPercent = 35, StepUp = 20, StepDown = 2 },
+                new() { Name = "Memory Q-Fan", Control = "/asus-ec/0/control/0", Curves = ["Q-Fan RAM", "Q-Fan NVMe"], StepUp = 10, StepDown = 2 },
                 .. Enumerable.Range(1, 3).Select(i => new FanChannel
                 {
                     Name = $"5090 fan {i}", Control = $"/gpu-nvidia/0/control/{i}", Curves = ["GPU Core Fans"],

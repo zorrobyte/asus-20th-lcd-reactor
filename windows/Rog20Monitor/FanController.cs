@@ -22,6 +22,11 @@ namespace Rog20Monitor;
 ///     if it died still holding fans (fans-owned-PID.json left behind), hands them back the same way. It's started through WMI, outside the
 ///     scheduled task's job object, so ending the task doesn't take the watchdog with it.
 /// GPU fans need no remembered state: NvAPI's "auto" policy restores the card's own curve.
+///
+/// EF_FAN (the Memory Q-Fan header) isn't on the Nuvoton chip but on the board's embedded controller
+/// (<see cref="AsusEc"/>, control <c>/asus-ec/0/control/0</c>): it gets a flat EC curve at our duty, written only when
+/// the duty byte changes and checked every 30 s (the BIOS may load its own curve again, after a resume say). Handing
+/// back writes the curve that was there before (remembered in fan-defaults.json too), else the BIOS default.
 /// </summary>
 public sealed class FanController : IDisposable
 {
@@ -38,6 +43,12 @@ public sealed class FanController : IDisposable
     private readonly Dictionary<string, ChannelState> _channelStates = [];
     private readonly Dictionary<string, ISensor> _owned = []; // control identifier -> its sensor (sensor.Control is the IControl)
     private readonly Dictionary<string, int> _forced = [];
+    private const string EcPrefix = "/asus-ec/";
+    private AsusEc? _ec;
+    private double _ecRetryAt;
+    private readonly HashSet<string> _ecOwned = [];
+    private readonly Dictionary<string, byte> _ecWritten = [];
+    private readonly Dictionary<string, double> _ecChecked = [];
     private readonly object _statusGate = new();
     private FanSettings? _pending;
     private FanSettings _settings = new();
@@ -69,7 +80,7 @@ public sealed class FanController : IDisposable
         {
             _settings = next;
             // Channels no longer listed (or everything, when switched off) go back to the BIOS.
-            foreach (var id in _owned.Keys.Where(id => !next.Enabled || next.Channels.All(c => c.Control != id)).ToList()) Release(id);
+            foreach (var id in _owned.Keys.Concat(_ecOwned).Where(id => !next.Enabled || next.Channels.All(c => c.Control != id)).ToList()) Release(id);
             if (!next.Enabled) _channelStates.Clear();
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} fans: " + (next.Enabled ? $"controlling {next.Channels.Count} channels" : "off (BIOS/driver control)"));
         }
@@ -84,7 +95,7 @@ public sealed class FanController : IDisposable
         foreach (var c in s.Curves)
         {
             if (!_curveStates.TryGetValue(c.Name, out var cs)) _curveStates[c.Name] = cs = new CurveState();
-            float temp = _sensors.Value(c.Sensor);
+            float temp = Temp(c.Sensor);
             double output = cs.Eval(c, temp, now);
             outputs[c.Name] = output;
             status.Curves.Add(new FanCurveStatus { Name = c.Name, Sensor = c.Sensor, Temp = temp, Used = (float)cs.UsedTemp, Output = (float)output });
@@ -95,6 +106,12 @@ public sealed class FanController : IDisposable
             // Unknown curve names count as full speed rather than being skipped: a typo must not mean "off".
             double target = ch.Curves.Count == 0 ? 100 : ch.Curves.Max(n => outputs.TryGetValue(n, out var o) ? o : 100);
             var cst = new FanChannelStatus { Name = ch.Name, Control = ch.Control, Target = (float)target };
+            if (ch.Control.StartsWith(EcPrefix))
+            {
+                TickEc(ch, target, dt, now, s.Enabled, cst, errors);
+                status.Channels.Add(cst);
+                continue;
+            }
             var sensor = FindControl(ch.Control);
             cst.Rpm = _sensors.Value(ch.Control.Replace("/control/", "/fan/"));
             if (sensor?.Control is not { } control)
@@ -118,6 +135,77 @@ public sealed class FanController : IDisposable
         if (errors.Count > 0) status.Error = string.Join("; ", errors);
         lock (_statusGate) _status = status;
     }
+
+    /// <summary>A curve's temperature: one sensor, or the hottest of a comma-separated list (NaN only if none reads).</summary>
+    private float Temp(string sensors)
+    {
+        if (!sensors.Contains(',')) return _sensors.Value(sensors);
+        float max = float.NaN;
+        foreach (var id in sensors.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            if (_sensors.Value(id) is var v && !float.IsNaN(v) && !(v <= max)) max = v;
+        return max;
+    }
+
+    // ---------------------------------------------------------------- the embedded controller (EF_FAN)
+
+    /// <summary>The EC fan index behind a control identifier; only EF_FAN so far.</summary>
+    private static byte? EcFan(string id) => id == EcPrefix + "0/control/0" ? AsusEc.EfFan : null;
+
+    private void TickEc(FanChannel ch, double target, double dt, double now, bool enabled, FanChannelStatus cst, List<string> errors)
+    {
+        if (EcFan(ch.Control) is not { } fan) { errors.Add($"{ch.Name}: no EC fan {ch.Control}"); return; }
+        if (_ec == null && now >= _ecRetryAt)
+        {
+            try { _ec = new AsusEc(); }
+            catch (Exception e) { _ecRetryAt = now + 30; errors.Add($"{ch.Name}: EC: {e.Message}"); return; }
+        }
+        if (_ec == null) return;
+        string id = ch.Control;
+        try
+        {
+            cst.Rpm = _ec.Rpm();
+            if (!enabled) return;
+            if (!_channelStates.TryGetValue(id, out var state)) _channelStates[id] = state = new ChannelState();
+            double duty = state.Step(ch, target, dt);
+            cst.Duty = (float)duty;
+            byte d = (byte)Math.Round(duty * 255 / 100);
+            if (_ecOwned.Add(id))
+            {
+                var before = _ec.ReadCurve(fan);
+                if (!AsusEc.IsFlat(before))
+                {
+                    var known = LoadDefaults();
+                    known[id] = before.SelectMany(p => new[] { p.T, p.Duty }).ToArray();
+                    SaveDefaults(known);
+                }
+                SaveOwned();
+                EnsureWatchdog();
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} fans: took {id} at {duty:0} % (EC curve was {string.Join(" ", before.Select(p => $"{p.T}:{p.Duty}"))})");
+            }
+            if (_ecWritten.TryGetValue(id, out var written) && written == d)
+            {
+                cst.Reported = written * 100 / 255f;
+                if (now - _ecChecked.GetValueOrDefault(id) < 30) return;
+                _ecChecked[id] = now;
+                if (_ec.ReadCurve(fan).SequenceEqual(AsusEc.Flat(d))) return;
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} fans: {id}: the EC curve was changed (the BIOS, after a resume?); writing it again");
+            }
+            _ecWritten.Remove(id);
+            if (!_ec.WriteCurve(fan, AsusEc.Flat(d))) { errors.Add($"{ch.Name}: EC curve didn't read back as written"); return; }
+            _ecWritten[id] = d;
+            _ecChecked[id] = now;
+            cst.Reported = d * 100 / 255f;
+        }
+        catch (Exception e)
+        {
+            errors.Add($"{ch.Name}: EC: {e.Message}");
+            _ecWritten.Remove(id); // unknown now: write again next time
+        }
+    }
+
+    /// <summary>The curve to give an EC fan back: what was there before we took it, else the BIOS default.</summary>
+    private static (byte T, byte Duty)[] EcOriginal(string id, Dictionary<string, byte[]> known) =>
+        known.TryGetValue(id, out var b) && b.Length == 8 ? Enumerable.Range(0, 4).Select(i => (b[2 * i], b[2 * i + 1])).ToArray() : AsusEc.BiosCurve;
 
     private ISensor? FindControl(string identifier)
     {
@@ -170,6 +258,20 @@ public sealed class FanController : IDisposable
     /// <summary>Gives a channel back to the BIOS (Super I/O) or the driver (GPU).</summary>
     private void Release(string id)
     {
+        if (_ecOwned.Remove(id))
+        {
+            try
+            {
+                var curve = EcOriginal(id, LoadDefaults());
+                if (_ec == null || EcFan(id) is not { } fan || !_ec.WriteCurve(fan, curve)) throw new IOException("the curve didn't read back");
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} fans: released {id} (EC curve {string.Join(" ", curve.Select(p => $"{p.T}:{p.Duty}"))})");
+            }
+            catch (Exception e) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} fans: releasing {id} failed: {e.Message}"); }
+            _channelStates.Remove(id);
+            _ecWritten.Remove(id);
+            SaveOwned();
+            return;
+        }
         if (!_owned.Remove(id, out var sensor)) return;
         try
         {
@@ -240,8 +342,8 @@ public sealed class FanController : IDisposable
     {
         try
         {
-            if (_owned.Count == 0) File.Delete(OwnedPath(Environment.ProcessId));
-            else WriteAtomic(OwnedPath(Environment.ProcessId), JsonSerializer.Serialize(_owned.Keys.ToArray()));
+            if (_owned.Count + _ecOwned.Count == 0) File.Delete(OwnedPath(Environment.ProcessId));
+            else WriteAtomic(OwnedPath(Environment.ProcessId), JsonSerializer.Serialize(_owned.Keys.Concat(_ecOwned).ToArray()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"fans: {OwnedPath(Environment.ProcessId)}: {e.Message}"); }
     }
@@ -313,6 +415,18 @@ public sealed class FanController : IDisposable
         var log = Path.Combine(StateDir, "fan-watchdog.log");
         void Log(string line) { try { File.AppendAllText(log, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}\n"); } catch { } }
         Log($"engine {pid} exited holding {ids.Length} fan channel(s); handing them back");
+        foreach (var id in ids.Where(i => i.StartsWith(EcPrefix)))
+        {
+            try
+            {
+                using var ec = new AsusEc();
+                var curve = EcOriginal(id, LoadDefaults());
+                bool ok = ec.WriteCurve(EcFan(id) ?? AsusEc.EfFan, curve);
+                Log($"{id}: EC curve {string.Join(" ", curve.Select(p => $"{p.T}:{p.Duty}"))}" + (ok ? "" : " (didn't read back)"));
+            }
+            catch (Exception e) { Log($"{id}: {e.Message}"); }
+        }
+        ids = ids.Where(i => !i.StartsWith(EcPrefix)).ToArray();
         var pc = new Computer { IsMotherboardEnabled = true, IsGpuEnabled = true };
         pc.Open();
         try
@@ -373,7 +487,8 @@ public sealed class FanController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        foreach (var id in _owned.Keys.ToList()) Release(id);
+        foreach (var id in _owned.Keys.Concat(_ecOwned).ToList()) Release(id);
         try { if (_watchdog is { HasExited: false }) _watchdog.Kill(); } catch { }
+        _ec?.Dispose();
     }
 }

@@ -343,12 +343,25 @@ public sealed class FanCurveModel : Observable
         }
     }
 
-    /// <summary>The sensor's kind, for the curve list: CPU, GPU, NVME 4.</summary>
-    public string SensorShort => Curve.Sensor.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
+    /// <summary>The sensor's kind, for the curve list: CPU, GPU, NVME 4; RAM ×4 or NVME 2+3 for the hottest of a list.</summary>
+    public string SensorShort
+    {
+        get
+        {
+            var ids = Curve.Sensor.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var kinds = ids.Select(Kind).Distinct().ToList();
+            if (ids.Length <= 1) return kinds.FirstOrDefault() ?? "NO SENSOR";
+            if (kinds.All(k => k.StartsWith("NVME "))) return "NVME " + string.Join("+", kinds.Select(k => k[5..]));
+            return kinds.Count == 1 ? $"{kinds[0]} ×{ids.Length}" : $"MAX OF {ids.Length}";
+        }
+    }
+
+    private static string Kind(string id) => id.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
     {
         ["amdcpu" or "intelcpu", ..] => "CPU",
         ["gpu-nvidia" or "gpu-amd" or "gpu-intel", ..] => "GPU",
         ["nvme", var n, ..] => $"NVME {n}",
+        ["memory", "dimm", ..] => "RAM",
         [var kind, ..] => kind.ToUpperInvariant(),
         _ => "NO SENSOR",
     };
