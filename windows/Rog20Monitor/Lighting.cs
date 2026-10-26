@@ -41,15 +41,16 @@ public sealed class RgbEngine : IDisposable
 
     /// <summary>
     /// Fastest a device is sent frames, by type. The ACK pacing in <see cref="OpenRgbClient"/> already keeps a slow device
-    /// from queueing up (measured on this rig: a frame takes the Fury RAM ~380 ms over SMBus, the BlackWidow ~190 ms,
-    /// the Crosshair's ARGB headers ~31 ms, the rest a few ms), but the RAM saturating the SMBus would crowd out
-    /// LibreHardwareMonitor's DIMM temperature reads on the same bus, so it gets about a third of the bus at most.
+    /// from queueing up (measured on this rig: a frame takes the Fury RAM ~190 ms over SMBus, the BlackWidow ~190 ms,
+    /// the Crosshair's ARGB headers ~10 ms per zone, the rest a few ms), but the RAM saturating the SMBus would crowd out
+    /// LibreHardwareMonitor's DIMM temperature reads on the same bus, so it gets a bit over half the bus at most. (Per-LED
+    /// RAM animation is steppy at that rate and flickers when flooded, which is why the RAM defaults to off.)
     /// The Aura USB controller (motherboard ARGB headers) is kept below the ~30 writes/s it saturates at, so it
     /// never runs back to back. (The radiator strobing seen in testing was the "Aura Mainboard" channel; see NeverWrite.)
     /// </summary>
     private static double MaxFps(OrgbDeviceType type) => type switch
     {
-        OrgbDeviceType.Dram => 1,
+        OrgbDeviceType.Dram => 3,
         OrgbDeviceType.Motherboard => 20,
         _ => 30,
     };
@@ -459,10 +460,12 @@ public sealed class RgbEngine : IDisposable
             mode.ColorMode = OrgbMode.ColorsPerLed;
             perLedColor = true;
         }
+        // Percentages onto the mode's own range. OpenRGB's SpeedMin is always the slow end, even where it's the larger
+        // number (the Fury RAM's Rainbow runs 60 slowest to 0 fastest), so the same formula covers both directions.
         if (cfg.ModeSpeed is { } speed && (mode.Flags & OrgbMode.FlagHasSpeed) != 0)
-            mode.Speed = (uint)Math.Clamp(speed, Math.Min(mode.SpeedMin, mode.SpeedMax), Math.Max(mode.SpeedMin, mode.SpeedMax));
+            mode.Speed = OfRange(mode.SpeedMin, mode.SpeedMax, speed);
         if (cfg.ModeBrightness is { } bright && (mode.Flags & OrgbMode.FlagHasBrightness) != 0)
-            mode.Brightness = (uint)Math.Clamp(bright, Math.Min(mode.BrightnessMin, mode.BrightnessMax), Math.Max(mode.BrightnessMin, mode.BrightnessMax));
+            mode.Brightness = OfRange(mode.BrightnessMin, mode.BrightnessMax, bright);
         uint status = client.UpdateMode(d.Info.Id, index, mode);
         Log(status == 0 ? $"{d.Info.Label}: hardware mode {mode.Name}" : $"{d.Info.Label}: hardware mode {mode.Name} rejected (status {status})");
         if (perLedColor)
@@ -474,6 +477,9 @@ public sealed class RgbEngine : IDisposable
         }
         d.Set(key, mode.Name, index);
     }
+
+    private static uint OfRange(uint from, uint to, int percent) =>
+        (uint)Math.Round(from + ((double)to - from) * Math.Clamp(percent, 0, 100) / 100);
 
     /// <summary>All of a device's colours: one UPDATELEDS, or per zone around <see cref="NeverWrite"/> zones.</summary>
     private static void SendLeds(OpenRgbClient client, OrgbDevice info, uint[] colors)

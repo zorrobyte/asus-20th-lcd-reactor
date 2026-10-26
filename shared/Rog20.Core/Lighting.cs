@@ -38,8 +38,12 @@ public sealed class RgbSettings
     public double TempLow { get; set; } = 45;
     public double TempHigh { get; set; } = 85;
 
-    /// <summary>Per-device overrides, matched by OpenRGB device name. Devices not listed: on, brightness 100.</summary>
-    public List<RgbDevice> Devices { get; set; } = [];
+    /// <summary>
+    /// Per-device overrides, matched by OpenRGB device name. Devices not listed: on, brightness 100. The RAM defaults to
+    /// off, as its onboard Static mode at brightness 0: it can only take a few per-LED frames a second over SMBus, so
+    /// it can't animate with the rest, and a hardware mode is written once and costs the bus nothing after.
+    /// </summary>
+    public List<RgbDevice> Devices { get; set; } = [new() { Name = "Kingston Fury DDR5 DRAM", Mode = "Static", ModeColor = "#000000", ModeBrightness = 0 }];
 
     public RgbDevice For(string deviceName) =>
         Devices.FirstOrDefault(d => string.Equals(d.Name, deviceName, StringComparison.OrdinalIgnoreCase)) ?? new RgbDevice { Name = deviceName };
@@ -53,6 +57,8 @@ public sealed class RgbSettings
             d.Brightness = Math.Clamp(d.Brightness, 0, 100);
             d.Leds ??= [];
             if (string.IsNullOrWhiteSpace(d.Mode)) d.Mode = null;
+            if (d.ModeSpeed is { } sp) d.ModeSpeed = Math.Clamp(sp, 0, 100);
+            if (d.ModeBrightness is { } br) d.ModeBrightness = Math.Clamp(br, 0, 100);
         }
         if (!Effects.Contains(Effect)) Effect = "static";
         Brightness = Math.Clamp(Brightness, 0, 100);
@@ -81,10 +87,10 @@ public sealed class RgbDevice
     /// <summary>#RRGGBB for a <see cref="Mode"/> with mode-specific colours (all of them get this colour).</summary>
     public string? ModeColor { get; set; }
 
-    /// <summary>The <see cref="Mode"/>'s speed in OpenRGB's raw units for that mode (clamped to its range); null keeps it.</summary>
+    /// <summary>The <see cref="Mode"/>'s speed, 0 (slowest) to 100 (fastest), mapped onto that mode's own range; null keeps it.</summary>
     public int? ModeSpeed { get; set; }
 
-    /// <summary>The <see cref="Mode"/>'s brightness in OpenRGB's raw units (clamped), if the mode has a brightness; null keeps it.</summary>
+    /// <summary>The <see cref="Mode"/>'s brightness 0-100, mapped onto that mode's own range, if it has one; null keeps it.</summary>
     public int? ModeBrightness { get; set; }
 
     /// <summary>
