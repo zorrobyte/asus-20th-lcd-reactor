@@ -16,7 +16,7 @@ GPU you're not using, and streams them to all three screens over USB.
 - **A gallery of scenes.** A practical system monitor (above), a **game mode** that switches in
   automatically when a game is in the foreground, and a [dozen more](#scene-gallery): thermals, power flow,
   network, a CPU-thread heat map, a living cooling loop, a GT instrument cluster, an oscilloscope, an aurora,
-  a radar, and 3D scenes rendered in Godot on the integrated GPU. Playlists rotate them per screen.
+  and a radar. Playlists rotate them per screen.
 - **Driven by your hardware.** CPU, GPU, fans, pump, memory, drives and network through
   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (via the
   [PawnIO](https://github.com/namazso/PawnIO) driver), plus frame timing from Intel's
@@ -90,16 +90,6 @@ app's gallery or playlists.
 | **Glance**: just the numbers that matter, readable across the room, almost no lit pixels | <img src="docs/scenes/glance-gpu.gif" width="360"> | <img src="docs/scenes/glance-aio.gif" width="230"> |
 | **Aurora**: curtains of light whose motion follows load and colour follows temperature | <img src="docs/scenes/aurora-gpu.gif" width="360"> | <img src="docs/scenes/aurora-aio.gif" width="230"> |
 | **Radar**: every component as a contact; distance from the centre is how stressed it is | <img src="docs/scenes/radar-gpu.gif" width="360"> | <img src="docs/scenes/radar-aio.gif" width="230"> |
-
-### 3D, rendered in Godot on the Radeon iGPU
-
-| Scene | |
-|---|---|
-| **Reactor** (both): a gold energy core in spinning containment rings; power drives the glow, load the lightning, heat tints it red | <img src="docs/scenes/reactor3d-gpu.gif" width="420"><br><img src="docs/scenes/reactor3d-aio.gif" width="230"> |
-| **Astral** (5090): the card itself in a slow hero drift, fans at their real speeds, fin glow and heat shimmer with temperature | <img src="docs/scenes/astral3d-gpu.gif" width="420"> |
-| **Galaxy** (5090): a spiral of 52,000 particles turning with GPU load, star colour by temperature, jets while a game runs | <img src="docs/scenes/galaxy-gpu.gif" width="420"> |
-| **Silicon City** (AIO): one tower per thread, two districts for the two CCDs, traffic with total load | <img src="docs/scenes/city-aio.gif" width="230"> |
-| **Coolant Loop** (AIO): a 3D cutaway of the Ryujin loop, coolant colour by CPU temperature, fans and pump at real speeds | <img src="docs/scenes/coolant3d-aio.gif" width="230"> |
 
 ### Memes (still driven by real sensors)
 
@@ -304,16 +294,6 @@ A scene is one class in `shared/Rog20.Core` (see [`Scenes/ClockScene.cs`](shared
    `ROG20_DEMO=1 ROG20_NO_HID=1 Rog20Monitor --preview-scene <id> <dir>` writes full-resolution PNGs of both
    targets at 0, 1 and 2.5 s; add `--preview-anim 5` for a frame sequence, or run
    `docs\make-scene-gifs.ps1 <id>` for the README's PNG and GIF.
-
-#### Godot scenes (3D on the iGPU)
-
-A scene can also be a [Godot](https://godotengine.org) 4 project: copy `godot/_template` to `godot/<name>`,
-write `build(size)` and `update(delta, readings)` in its `scene.gd`, and add a three-line `GodotScene`
-subclass naming the folder. The engine (`GodotHost.cs`) runs the project only while its scene is on screen,
-on the Radeon iGPU only (the template refuses any other adapter), at the streamed resolution; it sends the
-readings as JSON lines and gets JPEG frames back over a localhost socket. `--preview-scene` works for Godot
-scenes too (set `ROG20_GODOT_PROJECTS` to the `godot` folder when the engine is built elsewhere), and the
-template has an offline mode: `-- --size=1120x1080 --png=<dir> --frames=4`.
 
 ## How it works
 

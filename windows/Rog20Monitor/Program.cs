@@ -104,8 +104,6 @@ if (args.Contains("--list-sensors"))
     return 0;
 }
 var state = new DashboardState();
-// Godot scenes: their renderers run on the iGPU only while such a scene is on screen (GodotHost.cs).
-using var godot = new GodotHost(() => GodotHost.ReadingsJson(state));
 state.Push(sensors.Read());
 
 if (framesDebug)
@@ -127,23 +125,6 @@ if (previewScene >= 0 && previewScene + 2 < args.Length)
     string id = args[previewScene + 1], dir = args[previewScene + 2];
     Directory.CreateDirectory(dir);
     state.Game = frameStats.Current();
-    if (SceneRegistry.Find(id) is GodotScene)
-    {
-        // Keep "drawing" the scene so GodotHost starts its renderers, until both have sent a frame.
-        var until = DateTime.UtcNow.AddSeconds(30);
-        using var scratch = SKSurface.Create(new SKImageInfo(64, 64));
-        while (DateTime.UtcNow < until)
-        {
-            state.Push(sensors.Read());
-            Scenes.Draw(scratch.Canvas, state, false, id, 0, 0);
-            Scenes.Draw(scratch.Canvas, state, true, id, 0, 0);
-            var scene = (GodotScene)SceneRegistry.Find(id)!;
-            bool gpuReady = !scene.Targets.HasFlag(SceneTargets.Gpu) || ExternalFrames.Latest(ExternalFrames.Key(id, "gpu")) != null;
-            bool aioReady = !scene.Targets.HasFlag(SceneTargets.Aio) || ExternalFrames.Latest(ExternalFrames.Key(id, "aio")) != null;
-            if (gpuReady && aioReady) break;
-            Thread.Sleep(200);
-        }
-    }
     var start = DateTime.UtcNow;
     foreach (double at in new[] { 0, 1, 2.5 })
     {
