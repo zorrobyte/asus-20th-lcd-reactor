@@ -39,6 +39,8 @@ if (args.Contains("--quit")) return QuitRunningEngine();
 // Fans: the watchdog the engine starts for itself (FanController.cs); it never touches the screens.
 int watchdogArg = Array.IndexOf(args, "--fan-watchdog");
 if (watchdogArg >= 0 && watchdogArg + 1 < args.Length) return FanController.RunWatchdog(int.Parse(args[watchdogArg + 1]));
+// RGB: --rgb-list / --rgb-test run only the lighting engine (no screens, no screen mutex, no control pipe; RgbTool.cs).
+if (RgbTool.Wants(args)) return RgbTool.Run(args);
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
@@ -402,6 +404,11 @@ if (fans != null)
     engine.FanStatus = fans.Status;
     engine.Changed += s => fans.Apply(s.Fans);
 }
+// RGB: lighting through the OpenRGB service on its own thread (Lighting.cs), live with settings.json; not in bench mode.
+using var rgb = benchSecs == 0 ? new RgbEngine() : null;
+rgb?.Apply(engine.Settings.Rgb);
+engine.Changed += s => rgb?.Apply(s.Rgb);
+if (rgb != null) engine.Rgb = rgb.Status;
 engine.StartControl();
 
 var sensorLoop = Task.Run(async () =>
@@ -423,6 +430,7 @@ var sensorLoop = Task.Run(async () =>
             Snapshot snap;
             using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
             fans?.Tick(); // Fans: once a second, on this thread (LHM isn't thread-safe)
+            if (rgb?.TemperatureSensor is { } rgbSensor) rgb.Temperature = sensors.Value(rgbSensor); // RGB: temperature effect (Sensors is loop-thread only)
 
             if (links.Count > 0 || engine.HasClients) // UI: the control app previews from the same lines
             {
