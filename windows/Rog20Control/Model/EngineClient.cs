@@ -63,13 +63,26 @@ public sealed class EngineClient : IDisposable
         ConnectionChanged?.Invoke(value);
     }
 
-    /// <summary>Sends a command; silently dropped while disconnected.</summary>
+    private Task _sending = Task.CompletedTask;
+
+    /// <summary>
+    /// Sends a command; silently dropped while disconnected. Returns at once: the write runs in the background, in
+    /// order, so a busy engine that isn't draining the pipe can't freeze the UI thread.
+    /// </summary>
     public void Send(ControlMessage m)
     {
-        lock (_gate)
+        string line = ControlProtocol.Encode(m);
+        lock (_gate) _sending = _sending.ContinueWith(_ => Write(line), TaskScheduler.Default);
+    }
+
+    private void Write(string line)
+    {
+        StreamWriter? w;
+        lock (_gate) w = _writer;
+        try { w?.WriteLine(line); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            try { _writer?.WriteLine(ControlProtocol.Encode(m)); }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { _writer = null; }
+            lock (_gate) if (_writer == w) _writer = null;
         }
     }
 

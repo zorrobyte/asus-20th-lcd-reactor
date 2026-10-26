@@ -93,6 +93,24 @@ public static class SelfTest
             && EntryModel.ParseDuration("x") == null);
         Check("duration text", EntryModel.Duration(30) == "30 s" && EntryModel.Duration(90) == "1 min 30 s" && EntryModel.Duration(3600) == "1 h");
 
+        // Fans and RGB editors
+        Check("number parsing", FansModel.Parse("35") == 35 && FansModel.Parse("35,5 %") == 35.5 && FansModel.Parse("12 s") == 12 && FansModel.Parse("x") == null);
+        Check("hex colours", ColorPicker.ParseHex("#E5B544") is { R: 0xE5, G: 0xB5, B: 0x44 } && ColorPicker.ParseHex("0f0") is { G: 0xFF, R: 0 }
+            && ColorPicker.ParseHex("#12345") == null && ColorPicker.Hex(System.Windows.Media.Color.FromRgb(1, 2, 255)) == "#0102FF");
+        var hsv = ColorPicker.ToHsv(System.Windows.Media.Color.FromRgb(0xE5, 0xB5, 0x44));
+        Check("HSV round-trip", ColorPicker.Hex(ColorPicker.FromHsv(hsv.H, hsv.S, hsv.V)) == "#E5B544");
+        var rgb = new RgbSettings();
+        RgbModel.SetOverride(rgb, new RgbDevice { Name = "ENE DRAM", Brightness = 30 });
+        RgbModel.SetOverride(rgb, new RgbDevice { Name = "Razer Mouse Dock Pro", Mode = "Static", ModeColor = "#00FF00" });
+        RgbModel.SetOverride(rgb, new RgbDevice { Name = "GPU", ModeColor = "#FF0000", ModeSpeed = 20 });
+        Check("device overrides only while they differ", rgb.Devices.Count == 2 && rgb.For("ENE DRAM").Brightness == 30 && rgb.For("GPU").ModeColor == null);
+        RgbModel.SetOverride(rgb, new RgbDevice { Name = "ene dram" });
+        Check("a device back at the default drops its override", rgb.Devices.Count == 1 && rgb.For("ENE DRAM").Brightness == 100);
+        RgbModel.SetOverride(rgb, new RgbDevice { Name = "Keyboard", Leds = ["#FF0000", "#00FF00"] });
+        var rgbRound = EngineSettings.FromJson(new EngineSettings { Rgb = rgb }.ToJson()).Rgb;
+        Check("modes and painted LEDs round-trip through JSON", rgbRound.For("Razer Mouse Dock Pro").Mode == "Static"
+            && rgbRound.For("Keyboard").Leds.SequenceEqual(["#FF0000", "#00FF00"]) && RgbSettings.Effects.Contains("custom"));
+
         // Scheduled task
         string exe = Launcher.FindEngine(null) ?? @"C:\Rog20\Rog20Monitor.exe";
         try

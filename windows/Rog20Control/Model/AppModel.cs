@@ -46,6 +46,10 @@ public sealed class AppModel : Observable
         Aio = new ScreenModel(this, "aio");
         Gpu.Load(Settings.Gpu);
         Aio.Load(Settings.Aio);
+        Fans = new FansModel(this);
+        Rgb = new RgbModel(this);
+        Fans.Load(Settings.Fans);
+        Rgb.Load(Settings.Rgb);
 
         Client = new EngineClient(Environment.GetEnvironmentVariable("ROG20_PIPE") is { Length: > 0 } p ? p : ControlProtocol.PipeName);
         Client.Message += m => Ui(() => OnMessage(m));
@@ -80,6 +84,8 @@ public sealed class AppModel : Observable
     public SceneInfo[] Scenes { get; }
     public ScreenModel Gpu { get; }
     public ScreenModel Aio { get; }
+    public FansModel Fans { get; }
+    public RgbModel Rgb { get; }
     public ScreenModel[] ScreenList => [Gpu, Aio];
     public ScreenModel Screen(string target) => target == "aio" ? Aio : Gpu;
     public ObservableCollection<string> Log { get; } = [];
@@ -152,7 +158,14 @@ public sealed class AppModel : Observable
     public bool HasOverrides => OverridesText.Length > 0;
     public bool RestartNeeded => _status is { RestartNeeded.Length: > 0 };
 
-    private void RaiseStatus() => Raise(nameof(Status), nameof(State), nameof(IsRunning), nameof(IsNotRunning), nameof(IsOffline), nameof(IsUnreachable), nameof(StateTitle),
+    private void RaiseStatus()
+    {
+        RaiseStatusNames();
+        Fans.UpdateStatus(_status?.Fans);
+        Rgb.UpdateStatus(_status?.Rgb);
+    }
+
+    private void RaiseStatusNames() => Raise(nameof(Status), nameof(State), nameof(IsRunning), nameof(IsNotRunning), nameof(IsOffline), nameof(IsUnreachable), nameof(StateTitle),
         nameof(StateDetail), nameof(RendererText), nameof(ScreensText), nameof(CpuText), nameof(GameText), nameof(BrightnessText),
         nameof(GpuFpsText), nameof(AioFpsText), nameof(UptimeText), nameof(PidText), nameof(ExeText), nameof(GpuConnected),
         nameof(AioTopConnected), nameof(AioBottomConnected), nameof(NativeText), nameof(Notice), nameof(HasNotice),
@@ -196,6 +209,8 @@ public sealed class AppModel : Observable
             Settings = EngineSettings.Load(_settingsPath, out _);
             Gpu.Load(Settings.Gpu);
             Aio.Load(Settings.Aio);
+            Fans.Load(Settings.Fans);
+            Rgb.Load(Settings.Rgb);
             RaiseSettings();
         }
     }
@@ -360,6 +375,8 @@ public sealed class AppModel : Observable
         Settings = new EngineSettings();
         Gpu.Load(Settings.Gpu);
         Aio.Load(Settings.Aio);
+        Fans.Load(Settings.Fans);
+        Rgb.Load(Settings.Rgb);
         RaiseSettings();
         SettingsChanged();
     }
