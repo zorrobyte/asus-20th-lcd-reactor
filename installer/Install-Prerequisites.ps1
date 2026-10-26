@@ -7,9 +7,9 @@
                   (and the engine for the Memory Q-Fan on the board's EC). Without it the screens still work,
                   but most readings are empty and fan control can't run.
     PresentMon    optional. Intel's frame-time capture; game mode (FPS, 1% low, frame pacing) needs it.
-    OpenRGB       optional, RGB only. The engine drives lights through an OpenRGB SDK server on 127.0.0.1:6742.
-                  This installs upstream OpenRGB, which has no ROG Astral RTX 5090 Edition 20 support; the author
-                  runs a fork as a Windows service (see the README).
+    OpenRGB is not a prerequisite any more: the Rog20 installer brings its own build (with ROG Astral RTX 5090 Edition 20
+    support) as the service OpenRGB. This script only shows whether that service is there. After PawnIO is installed
+    the service is restarted (one UAC prompt), so it finds the RAM and motherboard lights on the SMBus.
 
     The Rog20 installer runs this after Finish with the boxes you ticked. Run it from the Start menu
     ("Rog20 prerequisites") without arguments to be asked about each missing one.
@@ -20,13 +20,12 @@
 param(
     [switch]$PawnIO,
     [switch]$PresentMon,
-    [switch]$OpenRGB,
     [switch]$StartEngine,  # afterwards, start the engine's scheduled task (the installer passes this)
     [switch]$OpenControl   # afterwards, open Rog20 Control
 )
 $ErrorActionPreference = 'Continue'
 $Host.UI.RawUI.WindowTitle = 'Rog20 prerequisites'
-$interactive = -not ($PawnIO -or $PresentMon -or $OpenRGB -or $StartEngine -or $OpenControl)
+$interactive = -not ($PawnIO -or $PresentMon -or $StartEngine -or $OpenControl)
 
 function Test-PawnIO { Test-Path "$env:ProgramFiles\PawnIO\PawnIOLib.dll" }
 function Test-PresentMon {
@@ -34,25 +33,24 @@ function Test-PresentMon {
     if (Test-Path "$env:LOCALAPPDATA\Microsoft\WinGet\Links\presentmon.exe") { return $true }
     return [bool](Get-Command presentmon.exe -ErrorAction SilentlyContinue)
 }
-function Test-OpenRgbService { [bool](Get-Service OpenRGB -ErrorAction SilentlyContinue) }
-function Test-OpenRgb { (Test-OpenRgbService) -or (Test-Path "$env:ProgramFiles\OpenRGB\OpenRGB.exe") }
+function Get-OpenRgbService { Get-Service OpenRGB -ErrorAction SilentlyContinue }
 
 $items = @(
     [pscustomobject]@{ Name = 'PawnIO';     Id = 'namazso.PawnIO';           Want = [bool]$PawnIO;     Found = (Test-PawnIO);
                        What = 'required: sensors and fan control' },
     [pscustomobject]@{ Name = 'PresentMon'; Id = 'Intel.PresentMon.Console'; Want = [bool]$PresentMon; Found = (Test-PresentMon);
-                       What = 'optional: game mode' },
-    [pscustomobject]@{ Name = 'OpenRGB';    Id = 'OpenRGB.OpenRGB';          Want = [bool]$OpenRGB;    Found = (Test-OpenRgb);
-                       What = 'optional: RGB (upstream build, no RTX 5090 Edition 20 support)' }
+                       What = 'optional: game mode' }
 )
 
 Write-Host ''
 Write-Host 'Rog20 prerequisites' -ForegroundColor Yellow
 foreach ($i in $items) {
     $state = if ($i.Found) { 'installed' } else { 'not found' }
-    if ($i.Name -eq 'OpenRGB' -and (Test-OpenRgbService)) { $state = 'service installed' }
     Write-Host ('  {0,-11} {1,-18} {2}' -f $i.Name, $state, $i.What)
 }
+$orgb = Get-OpenRgbService
+$orgbState = if ($orgb) { "service $($orgb.Status.ToString().ToLower())" } else { 'no service' }
+Write-Host ('  {0,-11} {1,-18} {2}' -f 'OpenRGB', $orgbState, 'built in: RGB (installed and repaired by the Rog20 installer)')
 Write-Host ''
 
 if ($interactive) {
@@ -70,24 +68,29 @@ if ($todo.Count -gt 0) {
         Write-Host 'winget was not found. Install "App Installer" from the Microsoft Store, or get these by hand:' -ForegroundColor Red
         Write-Host '  PawnIO      https://pawnio.eu'
         Write-Host '  PresentMon  https://github.com/GameTechDev/PresentMon/releases (the console build)'
-        Write-Host '  OpenRGB     https://openrgb.org'
     }
     else {
         foreach ($i in $todo) {
             Write-Host "Installing $($i.Name) ($($i.Id))..." -ForegroundColor Cyan
             # Each installer that needs admin asks through UAC itself.
             & $winget.Source install --id $i.Id --exact --source winget --accept-package-agreements --accept-source-agreements
-            $ok = switch ($i.Name) { 'PawnIO' { Test-PawnIO } 'PresentMon' { Test-PresentMon } 'OpenRGB' { Test-OpenRgb } }
+            $ok = switch ($i.Name) { 'PawnIO' { Test-PawnIO } 'PresentMon' { Test-PresentMon } }
             if ($ok) { Write-Host "$($i.Name): installed" -ForegroundColor Green; $installed += $i.Name }
             else { Write-Host "$($i.Name): winget finished (exit code $LASTEXITCODE) but it isn't where Rog20 looks for it" -ForegroundColor Red }
         }
     }
 }
 
-if ($installed -contains 'OpenRGB') {
-    Write-Host ''
-    Write-Host 'OpenRGB: the engine needs its SDK server. In OpenRGB, open the SDK Server tab and start the server' -ForegroundColor Yellow
-    Write-Host '(or run OpenRGB with --server --startminimized at logon). Then switch RGB on in Rog20 Control.'
+if ($installed -contains 'PawnIO' -and (Get-OpenRgbService)) {
+    # The service detected devices without the driver; restarting it finds the SMBus ones (RAM, motherboard).
+    Write-Host 'Restarting the OpenRGB service so it uses PawnIO (UAC prompt)...'
+    try {
+        $p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+            -ArgumentList '-NoProfile -Command "Restart-Service OpenRGB -Force"'
+        if ($p.ExitCode -eq 0) { Write-Host 'OpenRGB: restarted' -ForegroundColor Green }
+        else { Write-Host "OpenRGB: restart failed ($($p.ExitCode)); restart the PC or the service later" -ForegroundColor Yellow }
+    }
+    catch { Write-Host 'OpenRGB: not restarted (UAC declined); it picks PawnIO up at the next boot' -ForegroundColor Yellow }
 }
 
 $engineRunning = [bool](Get-Process Rog20Monitor -ErrorAction SilentlyContinue)

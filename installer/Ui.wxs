@@ -1,6 +1,6 @@
 <!--
-  The wizard: WixUI_InstallDir without the license page, plus an Options page (startup choices and the
-  prerequisites, with what was found on this PC). Maintenance (repair/remove) is the stock flow.
+  The wizard: WixUI_InstallDir without the license page, plus an Options page (startup choices, the
+  vendor-RGB and rig-settings options, and the prerequisites, with what was found on this PC). Maintenance (repair/remove) is the stock flow.
 
   Welcome, InstallDir, Options, VerifyReady, progress, Exit (Finish runs the prerequisites script or opens the app).
 -->
@@ -64,55 +64,57 @@
       <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Rog20 Control" />
       <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
       <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
-                Value="The engine runs in the background from the scheduled task Rog20Monitor (if you kept that option). Fan control and RGB are off by default; switch them on in Rog20 Control's FANS and RGB pages." />
+                Value="The engine runs in the background from the scheduled task Rog20Monitor (if you kept that option), and OpenRGB as the service OpenRGB. Fan control and RGB are off by default; switch them on in Rog20 Control's FANS and RGB pages." />
       <Publish Dialog="ExitDialog" Control="Finish" Property="PREREQ_OPEN" Value="-OpenControl" Order="1"
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1" />
       <Publish Dialog="ExitDialog" Control="Finish" Property="PREREQ_START" Value="-StartEngine" Order="2"
                Condition="ENGINETASK = &quot;1&quot;" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchPrereqs" Order="3"
-               Condition="NOT Installed AND (INSTALL_PAWNIO OR INSTALL_PRESENTMON OR INSTALL_OPENRGB)" />
+               Condition="NOT Installed AND (INSTALL_PAWNIO OR INSTALL_PRESENTMON)" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchControl" Order="4"
-               Condition="NOT Installed AND WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT (INSTALL_PAWNIO OR INSTALL_PRESENTMON OR INSTALL_OPENRGB)" />
+               Condition="NOT Installed AND WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT (INSTALL_PAWNIO OR INSTALL_PRESENTMON)" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
       <Dialog Id="Rog20OptionsDlg" Width="370" Height="270" Title="[ProductName] Setup">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Options and prerequisites" />
-        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="How Rog20 starts, and what it needs on this PC." />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="How Rog20 starts, what it changes, and what it needs on this PC." />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
 
-        <Control Id="StartupLabel" Type="Text" X="20" Y="52" Width="330" Height="12" NoPrefix="yes" Text="{\Rog20_Font_Section}Startup" />
-        <Control Id="EngineTask" Type="CheckBox" X="20" Y="65" Width="330" Height="14" Property="ENGINETASK" CheckBoxValue="1"
+        <Control Id="StartupLabel" Type="Text" X="20" Y="50" Width="330" Height="11" NoPrefix="yes" Text="{\Rog20_Font_Section}Startup" />
+        <Control Id="EngineTask" Type="CheckBox" X="20" Y="61" Width="330" Height="13" Property="ENGINETASK" CheckBoxValue="1"
                  Text="Start the engine when I sign in (scheduled task, elevated, no UAC prompt)" />
-        <Control Id="UiTray" Type="CheckBox" X="20" Y="80" Width="330" Height="14" Property="UITRAY" CheckBoxValue="1"
+        <Control Id="UiTray" Type="CheckBox" X="20" Y="74" Width="330" Height="13" Property="UITRAY" CheckBoxValue="1"
                  Text="Start Rog20 Control in the notification area when I sign in" />
 
-        <Control Id="PrereqLabel" Type="Text" X="20" Y="101" Width="330" Height="12" NoPrefix="yes"
+        <Control Id="RigLabel" Type="Text" X="20" Y="91" Width="330" Height="11" NoPrefix="yes" Text="{\Rog20_Font_Section}This PC" />
+        <Control Id="VendorRgb" Type="CheckBox" X="20" Y="102" Width="335" Height="13" Property="VENDORRGB" CheckBoxValue="1"
+                 Text="Turn off conflicting vendor RGB software (put back on uninstall)" />
+        <Control Id="VendorRgbWhat" Type="Text" X="32" Y="115" Width="323" Height="10" NoPrefix="yes"
+                 Text="Armoury Crate / Aura and Razer Chroma SDK services, Windows Dynamic Lighting." />
+        <Control Id="AcLink" Type="Hyperlink" X="32" Y="125" Width="323" Height="10"
+                 Text="&lt;a href=&quot;https://dlcdnets.asus.com/pub/ASUS/mb/14Utilities/Armoury_Crate_Uninstall_Tool.zip&quot;&gt;To remove Armoury Crate itself: ASUS's uninstall tool (download)&lt;/a&gt;" />
+        <Control Id="RigSettings" Type="CheckBox" X="20" Y="136" Width="335" Height="13" Property="RIGSETTINGS" CheckBoxValue="1"
+                 Text="Use this rig's settings (screens, fan curves, lighting) if I have none yet" />
+
+        <Control Id="PrereqLabel" Type="Text" X="20" Y="153" Width="330" Height="11" NoPrefix="yes"
                  Text="{\Rog20_Font_Section}Prerequisites (ticked ones are installed with winget after Finish)" />
-
-        <Control Id="PawnIO" Type="CheckBox" X="20" Y="115" Width="265" Height="14" Property="INSTALL_PAWNIO" CheckBoxValue="-PawnIO"
-                 Text="PawnIO driver: required for sensors and fan control" DisableCondition="PAWNIO_FOUND" />
-        <Control Id="PawnIOFound" Type="Text" X="290" Y="117" Width="65" Height="12" NoPrefix="yes" Text="installed" Hidden="yes" ShowCondition="PAWNIO_FOUND" />
-        <Control Id="PawnIOMissing" Type="Text" X="290" Y="117" Width="65" Height="12" NoPrefix="yes" Text="not found" Hidden="yes" ShowCondition="NOT PAWNIO_FOUND" />
-
-        <Control Id="PresentMon" Type="CheckBox" X="20" Y="130" Width="265" Height="14" Property="INSTALL_PRESENTMON" CheckBoxValue="-PresentMon"
+        <Control Id="PawnIO" Type="CheckBox" X="20" Y="164" Width="265" Height="13" Property="INSTALL_PAWNIO" CheckBoxValue="-PawnIO"
+                 Text="PawnIO driver: required for sensors, fan control and RAM/board RGB" DisableCondition="PAWNIO_FOUND" />
+        <Control Id="PawnIOFound" Type="Text" X="290" Y="166" Width="65" Height="11" NoPrefix="yes" Text="installed" Hidden="yes" ShowCondition="PAWNIO_FOUND" />
+        <Control Id="PawnIOMissing" Type="Text" X="290" Y="166" Width="65" Height="11" NoPrefix="yes" Text="not found" Hidden="yes" ShowCondition="NOT PAWNIO_FOUND" />
+        <Control Id="PresentMon" Type="CheckBox" X="20" Y="177" Width="265" Height="13" Property="INSTALL_PRESENTMON" CheckBoxValue="-PresentMon"
                  Text="Intel PresentMon: optional, game mode (FPS, frame times)" DisableCondition="PRESENTMON_USER OR PRESENTMON_MACHINE" />
-        <Control Id="PresentMonFound" Type="Text" X="290" Y="132" Width="65" Height="12" NoPrefix="yes" Text="installed" Hidden="yes"
+        <Control Id="PresentMonFound" Type="Text" X="290" Y="179" Width="65" Height="11" NoPrefix="yes" Text="installed" Hidden="yes"
                  ShowCondition="PRESENTMON_USER OR PRESENTMON_MACHINE" />
-        <Control Id="PresentMonMissing" Type="Text" X="290" Y="132" Width="65" Height="12" NoPrefix="yes" Text="not found" Hidden="yes"
+        <Control Id="PresentMonMissing" Type="Text" X="290" Y="179" Width="65" Height="11" NoPrefix="yes" Text="not found" Hidden="yes"
                  ShowCondition="NOT PRESENTMON_USER AND NOT PRESENTMON_MACHINE" />
 
-        <Control Id="OpenRGB" Type="CheckBox" X="20" Y="145" Width="265" Height="14" Property="INSTALL_OPENRGB" CheckBoxValue="-OpenRGB"
-                 Text="OpenRGB (upstream): optional, only for RGB" DisableCondition="OPENRGB_SERVICE OR OPENRGB_EXE" />
-        <Control Id="OpenRGBService" Type="Text" X="290" Y="147" Width="65" Height="12" NoPrefix="yes" Text="service found" Hidden="yes"
-                 ShowCondition="OPENRGB_SERVICE" />
-        <Control Id="OpenRGBExe" Type="Text" X="290" Y="147" Width="65" Height="12" NoPrefix="yes" Text="installed" Hidden="yes"
-                 ShowCondition="OPENRGB_EXE AND NOT OPENRGB_SERVICE" />
-        <Control Id="OpenRGBMissing" Type="Text" X="290" Y="147" Width="65" Height="12" NoPrefix="yes" Text="not found" Hidden="yes"
-                 ShowCondition="NOT OPENRGB_SERVICE AND NOT OPENRGB_EXE" />
-
-        <Control Id="Notes" Type="Text" X="20" Y="164" Width="335" Height="64" NoPrefix="yes"
-                 Text="Without PawnIO the screens still work, but most sensors read nothing and fan control can't run. Without PresentMon there is no game mode. RGB goes through an OpenRGB SDK server on 127.0.0.1:6742 (the OpenRGB service, or the OpenRGB app with its SDK server on); upstream OpenRGB has no RTX 5090 Edition 20 support, see the README. Fan control and RGB are off by default." />
+        <Control Id="OpenRgbNote" Type="Text" X="20" Y="195" Width="335" Height="20" NoPrefix="yes"
+                 Text="OpenRGB (with RTX 5090 Edition 20 support) is built in and installed as the service OpenRGB, the SDK server the engine drives the lights through." />
+        <Control Id="OpenRgbTakeover" Type="Text" X="20" Y="215" Width="335" Height="18" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="OPENRGB_SERVICE AND NOT OPENRGB_CREATED AND NOT OPENRGB_TAKEN_OVER"
+                 Text="An OpenRGB service is already here: it is taken over, and pointed back at its own OpenRGB on uninstall. Close the OpenRGB app if it runs." />
 
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
