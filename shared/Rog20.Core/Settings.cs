@@ -77,6 +77,12 @@ public sealed class EngineSettings
     /// <summary>OLED burn-in guard: move everything along a slow ±14 px path.</summary>
     public bool PixelShift { get; set; } = true;
 
+    /// <summary>Fan curves (Cooling.cs); the engine controls the fans only while <see cref="FanSettings.Enabled"/>.</summary>
+    public FanSettings Fans { get; set; } = FanSettings.Rig();
+
+    /// <summary>RGB lighting through OpenRGB (Lighting.cs).</summary>
+    public RgbSettings Rgb { get; set; } = new();
+
     /// <summary>The default rotation: the monitor for 30 s, then the animated theme for 30 s.</summary>
     public static ScreenSettings Rotation(string theme) => new()
     {
@@ -107,6 +113,8 @@ public sealed class EngineSettings
         OffAfterMinutes = Math.Clamp(OffAfterMinutes, 0, 24 * 60);
         Fps = Math.Clamp(Fps, 1, 30);
         Scale = float.IsNaN(Scale) ? 0.5f : Math.Clamp(Scale, 0.25f, 1f);
+        Fans = (Fans ?? FanSettings.Rig()).Normalize();
+        Rgb = (Rgb ?? new RgbSettings()).Normalize();
         return this;
     }
 

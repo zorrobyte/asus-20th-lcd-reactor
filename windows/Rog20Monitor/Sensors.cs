@@ -50,8 +50,32 @@ public sealed class Sensors : IDisposable
         {
             hw.Update();
             foreach (var x in hw.Sensors.OrderBy(x => x.SensorType).ThenBy(x => x.Name))
-                yield return $"{hw.HardwareType,-12} {hw.Name,-40} {x.SensorType,-12} {x.Name,-36} {x.Value}";
+                yield return $"{hw.HardwareType,-12} {hw.Name,-40} {x.SensorType,-12} {x.Name,-36} {x.Value,-12} {x.Identifier}";
         }
+    }
+
+    /// <summary>The LibreHardwareMonitor tree, for fan control (FanController.cs); null in demo mode.</summary>
+    public Computer? Computer => _demo == null ? _pc : null;
+
+    private Dictionary<string, ISensor>? _byId;
+    private DateTime _byIdBuilt;
+
+    /// <summary>
+    /// The value <see cref="Read"/> last left in a sensor, by identifier as --list-sensors prints it
+    /// ("/amdcpu/0/temperature/2"); NaN if there's no such sensor or it has no value. Not thread-safe against
+    /// <see cref="Read"/>: call it from the sensor loop.
+    /// </summary>
+    public float Value(string identifier)
+    {
+        if (_demo != null) return float.NaN;
+        // Rebuilt when an unknown id is asked for (hardware appeared late), at most every 10 s.
+        if (_byId == null || !_byId.ContainsKey(identifier) && DateTime.UtcNow - _byIdBuilt > TimeSpan.FromSeconds(10))
+        {
+            _byIdBuilt = DateTime.UtcNow;
+            _byId = _pc.Hardware.SelectMany(h => new[] { h }.Concat(h.SubHardware)).SelectMany(h => h.Sensors)
+                .GroupBy(x => x.Identifier.ToString()).ToDictionary(g => g.Key, g => g.First());
+        }
+        return _byId.TryGetValue(identifier, out var sensor) && sensor.Value is { } v ? v : float.NaN;
     }
 
     public Snapshot Read()

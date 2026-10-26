@@ -96,6 +96,69 @@ public sealed class EngineStatus
 
     /// <summary>Settings changed in settings.json that only apply after an engine restart: scale, native.</summary>
     public string[] RestartNeeded = [];
+
+    /// <summary>Fan control (null in an engine without it).</summary>
+    public FanStatus? Fans;
+
+    /// <summary>RGB lighting (null in an engine without it).</summary>
+    public RgbStatus? Rgb;
+}
+
+public sealed class FanStatus
+{
+    /// <summary>True while the engine drives the fans (settings on and hardware found).</summary>
+    public bool Active;
+
+    /// <summary>Why fan control isn't working, or null.</summary>
+    public string? Error;
+
+    public List<FanChannelStatus> Channels = [];
+    public List<FanCurveStatus> Curves = [];
+}
+
+public sealed class FanChannelStatus
+{
+    public string Name = "", Control = "";
+
+    /// <summary>Percent: what the curves ask for, what is being sent (after ramping), and what the hardware reports.</summary>
+    public float Target = float.NaN, Duty = float.NaN, Reported = float.NaN;
+
+    /// <summary>The fan's speed, if a tachometer is paired (the header's fan sensor), else NaN.</summary>
+    public float Rpm = float.NaN;
+}
+
+public sealed class FanCurveStatus
+{
+    public string Name = "", Sensor = "";
+
+    /// <summary>The sensor now, the temperature the curve follows after hysteresis, and its output in percent.</summary>
+    public float Temp = float.NaN, Used = float.NaN, Output = float.NaN;
+}
+
+public sealed class RgbStatus
+{
+    /// <summary>Connected to the OpenRGB SDK server.</summary>
+    public bool Connected;
+
+    public string? Error;
+
+    /// <summary>The effect running now.</summary>
+    public string Effect = "";
+
+    public List<RgbDeviceStatus> Devices = [];
+
+    /// <summary>Profiles the OpenRGB service has saved.</summary>
+    public string[] Profiles = [];
+}
+
+public sealed class RgbDeviceStatus
+{
+    public string Name = "", Type = "";
+    public int Leds;
+    public string[] Zones = [];
+
+    /// <summary>A few current colours (#RRGGBB) for a preview swatch.</summary>
+    public string[] Sample = [];
 }
 
 public sealed class TargetStatus
