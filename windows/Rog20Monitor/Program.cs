@@ -345,6 +345,28 @@ var brightnessLoop = Task.Run(async () =>
     }
 });
 
+// A screen can enumerate minutes after boot (the 5090 panel has come up 13 min after the engine started), so missing
+// screens are looked for again every 5 s. The map is replaced, never changed in place: the loops read it unlocked.
+var rediscoverLoop = native || benchSecs > 0 ? Task.CompletedTask : Task.Run(async () =>
+{
+    while (!cts.IsCancellationRequested)
+    {
+        await Task.Delay(5000, cts.Token).ContinueWith(_ => { });
+        if (cts.IsCancellationRequested || screens.Count >= 3) continue;
+        try
+        {
+            var added = DiscoverScreens().Where(s => !screens.ContainsKey(s.Key)).ToList();
+            if (added.Count == 0) continue;
+            var next = new Dictionary<string, AsusScreen>(screens);
+            foreach (var (name, screen) in added) next[name] = screen;
+            screens = next;
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} found {string.Join(", ", added.Select(s => s.Key))}; now streaming to {string.Join(", ", screens.Keys)}");
+            if (power is not { Active: false }) SetBrightness();
+        }
+        catch (Exception e) { LoopFault("rediscover", e); }
+    }
+});
+
 // --native: screens running the Rog20Screen app draw the scenes themselves at full resolution and 60 fps;
 // the PC only sends readings. Any screen whose app isn't reachable keeps getting JPEG frames.
 var links = new Dictionary<string, NativeLink>();
@@ -459,6 +481,7 @@ var loops = native ? [] : new[]
 await Task.WhenAll(loops);
 await sensorLoop;
 await brightnessLoop; // it may be mid-command: the screens are closed only after it is done
+await rediscoverLoop;
 foreach (var l in links.Values) l.Dispose();
 foreach (var s in screens.Values) s.Dispose();
 return 0;
