@@ -1,0 +1,128 @@
+<!--
+  The wizard: WixUI_InstallDir without the license page, plus an Options page (startup choices and the
+  prerequisites, with what was found on this PC). Maintenance (repair/remove) is the stock flow.
+
+  Welcome, InstallDir, Options, VerifyReady, progress, Exit (Finish runs the prerequisites script or opens the app).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <UI Id="Rog20UI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <TextStyle Id="Rog20_Font_Section" FaceName="Tahoma" Size="8" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="CheckTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="3" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="Rog20OptionsDlg" Order="4" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="CheckTargetPath" Value="[_BrowseProperty]" Order="1" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
+
+      <Publish Dialog="Rog20OptionsDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="Rog20OptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="Rog20OptionsDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <!-- Whichever button starts the work: ask the installed control app to quit first (Package.wxs, QuitControlUi). -->
+      <?foreach Button in Install;InstallNoShield;Change;ChangeNoShield;Repair;Remove;RemoveNoShield;Update;UpdateNoShield ?>
+      <Publish Dialog="VerifyReadyDlg" Control="$(Button)" Property="WixQuietExecCmdLine" Value="&quot;[OLD_CONTROL_EXE]&quot; --quit" Order="1"
+               Condition="OLD_CONTROL_EXE AND OutOfDiskSpace &lt;&gt; 1" />
+      <Publish Dialog="VerifyReadyDlg" Control="$(Button)" Event="DoAction" Value="QuitControlUi" Order="2"
+               Condition="OLD_CONTROL_EXE AND OutOfDiskSpace &lt;&gt; 1" />
+      <?endforeach?>
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <!-- Finish: the prerequisites script (it starts the engine and opens the app when it's done), else the app. -->
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Rog20 Control" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+                Value="The engine runs in the background from the scheduled task Rog20Monitor (if you kept that option). Fan control and RGB are off by default; switch them on in Rog20 Control's FANS and RGB pages." />
+      <Publish Dialog="ExitDialog" Control="Finish" Property="PREREQ_OPEN" Value="-OpenControl" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Property="PREREQ_START" Value="-StartEngine" Order="2"
+               Condition="ENGINETASK = &quot;1&quot;" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchPrereqs" Order="3"
+               Condition="NOT Installed AND (INSTALL_PAWNIO OR INSTALL_PRESENTMON OR INSTALL_OPENRGB)" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchControl" Order="4"
+               Condition="NOT Installed AND WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT (INSTALL_PAWNIO OR INSTALL_PRESENTMON OR INSTALL_OPENRGB)" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Dialog Id="Rog20OptionsDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Options and prerequisites" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="How Rog20 starts, and what it needs on this PC." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="StartupLabel" Type="Text" X="20" Y="52" Width="330" Height="12" NoPrefix="yes" Text="{\Rog20_Font_Section}Startup" />
+        <Control Id="EngineTask" Type="CheckBox" X="20" Y="65" Width="330" Height="14" Property="ENGINETASK" CheckBoxValue="1"
+                 Text="Start the engine when I sign in (scheduled task, elevated, no UAC prompt)" />
+        <Control Id="UiTray" Type="CheckBox" X="20" Y="80" Width="330" Height="14" Property="UITRAY" CheckBoxValue="1"
+                 Text="Start Rog20 Control in the notification area when I sign in" />
+
+        <Control Id="PrereqLabel" Type="Text" X="20" Y="101" Width="330" Height="12" NoPrefix="yes"
+                 Text="{\Rog20_Font_Section}Prerequisites (ticked ones are installed with winget after Finish)" />
+
+        <Control Id="PawnIO" Type="CheckBox" X="20" Y="115" Width="265" Height="14" Property="INSTALL_PAWNIO" CheckBoxValue="-PawnIO"
+                 Text="PawnIO driver: required for sensors and fan control" DisableCondition="PAWNIO_FOUND" />
+        <Control Id="PawnIOFound" Type="Text" X="290" Y="117" Width="65" Height="12" NoPrefix="yes" Text="installed" Hidden="yes" ShowCondition="PAWNIO_FOUND" />
+        <Control Id="PawnIOMissing" Type="Text" X="290" Y="117" Width="65" Height="12" NoPrefix="yes" Text="not found" Hidden="yes" ShowCondition="NOT PAWNIO_FOUND" />
+
+        <Control Id="PresentMon" Type="CheckBox" X="20" Y="130" Width="265" Height="14" Property="INSTALL_PRESENTMON" CheckBoxValue="-PresentMon"
+                 Text="Intel PresentMon: optional, game mode (FPS, frame times)" DisableCondition="PRESENTMON_USER OR PRESENTMON_MACHINE" />
+        <Control Id="PresentMonFound" Type="Text" X="290" Y="132" Width="65" Height="12" NoPrefix="yes" Text="installed" Hidden="yes"
+                 ShowCondition="PRESENTMON_USER OR PRESENTMON_MACHINE" />
+        <Control Id="PresentMonMissing" Type="Text" X="290" Y="132" Width="65" Height="12" NoPrefix="yes" Text="not found" Hidden="yes"
+                 ShowCondition="NOT PRESENTMON_USER AND NOT PRESENTMON_MACHINE" />
+
+        <Control Id="OpenRGB" Type="CheckBox" X="20" Y="145" Width="265" Height="14" Property="INSTALL_OPENRGB" CheckBoxValue="-OpenRGB"
+                 Text="OpenRGB (upstream): optional, only for RGB" DisableCondition="OPENRGB_SERVICE OR OPENRGB_EXE" />
+        <Control Id="OpenRGBService" Type="Text" X="290" Y="147" Width="65" Height="12" NoPrefix="yes" Text="service found" Hidden="yes"
+                 ShowCondition="OPENRGB_SERVICE" />
+        <Control Id="OpenRGBExe" Type="Text" X="290" Y="147" Width="65" Height="12" NoPrefix="yes" Text="installed" Hidden="yes"
+                 ShowCondition="OPENRGB_EXE AND NOT OPENRGB_SERVICE" />
+        <Control Id="OpenRGBMissing" Type="Text" X="290" Y="147" Width="65" Height="12" NoPrefix="yes" Text="not found" Hidden="yes"
+                 ShowCondition="NOT OPENRGB_SERVICE AND NOT OPENRGB_EXE" />
+
+        <Control Id="Notes" Type="Text" X="20" Y="164" Width="335" Height="64" NoPrefix="yes"
+                 Text="Without PawnIO the screens still work, but most sensors read nothing and fan control can't run. Without PresentMon there is no game mode. RGB goes through an OpenRGB SDK server on 127.0.0.1:6742 (the OpenRGB service, or the OpenRGB app with its SDK server on); upstream OpenRGB has no RTX 5090 Edition 20 support, see the README. Fan control and RGB are off by default." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

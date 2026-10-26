@@ -99,7 +99,7 @@ public static class SelfTest
             && ColorPicker.ParseHex("#12345") == null && ColorPicker.Hex(System.Windows.Media.Color.FromRgb(1, 2, 255)) == "#0102FF");
         var hsv = ColorPicker.ToHsv(System.Windows.Media.Color.FromRgb(0xE5, 0xB5, 0x44));
         Check("HSV round-trip", ColorPicker.Hex(ColorPicker.FromHsv(hsv.H, hsv.S, hsv.V)) == "#E5B544");
-        var rgb = new RgbSettings();
+        var rgb = new RgbSettings { Devices = [] };  // without the default RAM-off entry
         RgbModel.SetOverride(rgb, new RgbDevice { Name = "ENE DRAM", Brightness = 30 });
         RgbModel.SetOverride(rgb, new RgbDevice { Name = "Razer Mouse Dock Pro", Mode = "Static", ModeColor = "#00FF00" });
         RgbModel.SetOverride(rgb, new RgbDevice { Name = "GPU", ModeColor = "#FF0000", ModeSpeed = 20 });

@@ -1,0 +1,226 @@
+<!--
+  Rog20: the ROG Edition 20 engine (Rog20Monitor: screens, fans, RGB) and its control app (Rog20Control).
+
+  Layout:   Program Files\Rog20\               Rog20Control.exe (self-contained .NET), Install-Prerequisites.ps1
+            Program Files\Rog20\Engine\        Rog20Monitor.exe (self-contained .NET)
+  Not touched: %AppData%\Rog20Monitor (settings.json, pins.json, control.json), %LocalAppData%\Rog20Monitor (logs),
+            %ProgramData%\Rog20Monitor (fan state). Uninstall leaves them unless REMOVEUSERDATA=1.
+
+  The engine is never killed. Before its files are replaced or removed it is asked to exit with
+  its quit command, the same one Rog20Control sends (it finishes the frame, closes the screens and hands the fans back to the BIOS), and
+  Restart Manager is disabled so Windows Installer never shuts anything down on its own. If something still holds
+  a file, the standard "files in use" dialog asks the user.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="Rog20" Manufacturer="zorrobyte" Version="$(ProductVersion)" Scope="perMachine"
+           UpgradeCode="8204CC37-09DE-4CAC-9D19-C7A226BF25F1" Language="1033" Compressed="yes">
+    <SummaryInformation Description="Rog20: screens, fans and RGB for ROG Edition 20 hardware" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed. Uninstall it first to go back to this one." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="app.ico" SourceFile="$(RepoDir)windows\Rog20Control\Assets\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/zorrobyte/asus-20th-lcd-reactor" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/zorrobyte/asus-20th-lcd-reactor#troubleshooting" />
+    <Property Id="ARPCOMMENTS" Value="ROG Edition 20 screens (Astral RTX 5090, Ryujin 360), fan control and RGB" />
+
+    <!-- Never let Windows Installer close applications itself: for a windowless process like the engine that
+         would mean terminating it, which can wedge an AIO screen. The custom actions below ask nicely instead. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
+    <Launch Condition="VersionNT64 AND VersionNT &gt;= 603" Message="[ProductName] needs 64-bit Windows 10 or 11." />
+
+    <!-- ============================================================ layout -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Rog20">
+        <Directory Id="ENGINEDIR" Name="Engine" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuDir" Name="Rog20" />
+    </StandardDirectory>
+
+    <!-- An earlier install's folder, so an upgrade lands in the same place. -->
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousInstallDir" Root="HKLM" Key="Software\Rog20" Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+
+    <Feature Id="Main" Title="Rog20" AllowAbsent="no">
+      <ComponentGroupRef Id="ControlFiles" />
+      <ComponentGroupRef Id="EngineFiles" />
+      <ComponentRef Id="ControlExe" />
+      <ComponentRef Id="EngineExe" />
+      <ComponentRef Id="PrereqScript" />
+      <ComponentRef Id="InstallInfo" />
+      <ComponentRef Id="TrayAtLogon" />
+    </Feature>
+
+    <!-- The control app (runs as the user, no admin). Everything self-contained .NET publish put next to it. -->
+    <ComponentGroup Id="ControlFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(ControlDir)**">
+        <Exclude Files="$(ControlDir)Rog20Control.exe" />
+      </Files>
+    </ComponentGroup>
+    <Component Id="ControlExe" Directory="INSTALLFOLDER">
+      <File Id="ControlExe" Source="$(ControlDir)Rog20Control.exe" KeyPath="yes">
+        <Shortcut Id="ControlShortcut" Directory="MenuDir" Name="Rog20 Control" WorkingDirectory="INSTALLFOLDER"
+                  Description="Live previews, scenes, playlists, fans and RGB for the Rog20 engine" Icon="app.ico" />
+      </File>
+      <RemoveFolder Id="RemoveMenuDir" Directory="MenuDir" On="uninstall" />
+    </Component>
+
+    <!-- The engine (runs elevated from its scheduled task). -->
+    <ComponentGroup Id="EngineFiles" Directory="ENGINEDIR">
+      <Files Include="$(EngineDir)**">
+        <Exclude Files="$(EngineDir)Rog20Monitor.exe" />
+      </Files>
+    </ComponentGroup>
+    <Component Id="EngineExe" Directory="ENGINEDIR">
+      <File Id="EngineExe" Source="$(EngineDir)Rog20Monitor.exe" KeyPath="yes" />
+    </Component>
+
+    <!-- Prerequisites helper: also on the Start menu, for installing them later. -->
+    <Component Id="PrereqScript" Directory="INSTALLFOLDER">
+      <File Id="PrereqScript" Source="Install-Prerequisites.ps1" KeyPath="yes" />
+      <Shortcut Id="PrereqShortcut" Directory="MenuDir" Name="Rog20 prerequisites" WorkingDirectory="INSTALLFOLDER"
+                Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
+                Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;[#PrereqScript]&quot;"
+                Description="Check for and install PawnIO, Intel PresentMon and OpenRGB with winget" Icon="app.ico" />
+    </Component>
+
+    <!-- Where it is installed (read back by upgrades) and the opt-in user-data removal on uninstall. -->
+    <Component Id="InstallInfo" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="Software\Rog20" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Rog20" Name="Version" Type="string" Value="$(ProductVersion)" />
+      <util:RemoveFolderEx On="uninstall" Property="USERDATA_ROAMING" />
+      <util:RemoveFolderEx On="uninstall" Property="USERDATA_LOCAL" />
+      <util:RemoveFolderEx On="uninstall" Property="USERDATA_MACHINE" />
+    </Component>
+
+    <!-- Optional: the control app in the notification area at logon, the same Run value its own setting writes. -->
+    <Component Id="TrayAtLogon" Directory="INSTALLFOLDER" Condition="UITRAY = &quot;1&quot;">
+      <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Rog20Control" Type="string"
+                     Value="&quot;[INSTALLFOLDER]Rog20Control.exe&quot; --tray" KeyPath="yes" />
+    </Component>
+
+    <!-- ============================================================ what's already here -->
+    <!-- PawnIO: the path AsusEc.cs and LibreHardwareMonitor load PawnIOLib.dll from. -->
+    <Property Id="PAWNIO_FOUND">
+      <DirectorySearch Id="PawnIODir" Path="[ProgramFiles64Folder]PawnIO" Depth="0">
+        <FileSearch Id="PawnIOLib" Name="PawnIOLib.dll" />
+      </DirectorySearch>
+    </Property>
+    <!-- PresentMon: where FrameStats.cs looks (winget's per-user links; the machine-wide links folder is on PATH). -->
+    <Property Id="PRESENTMON_USER">
+      <DirectorySearch Id="WingetUserLinks" Path="[LocalAppDataFolder]Microsoft\WinGet\Links" Depth="0">
+        <FileSearch Id="PresentMonUser" Name="presentmon.exe" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="PRESENTMON_MACHINE">
+      <DirectorySearch Id="WingetMachineLinks" Path="[ProgramFiles64Folder]WinGet\Links" Depth="0">
+        <FileSearch Id="PresentMonMachine" Name="presentmon.exe" />
+      </DirectorySearch>
+    </Property>
+    <!-- OpenRGB: the service (what the engine is built around) or at least an installed OpenRGB. -->
+    <Property Id="OPENRGB_SERVICE">
+      <RegistrySearch Id="OpenRgbService" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\OpenRGB" Name="ImagePath" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="OPENRGB_EXE">
+      <DirectorySearch Id="OpenRgbDir" Path="[ProgramFiles64Folder]OpenRGB" Depth="0">
+        <FileSearch Id="OpenRgbExe" Name="OpenRGB.exe" />
+      </DirectorySearch>
+    </Property>
+    <!-- The engine's task and the tray Run value as they are now, so an upgrade keeps the user's choices. -->
+    <Property Id="TASK_EXISTS">
+      <RegistrySearch Id="EngineTaskKey" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Rog20Monitor"
+                      Name="Id" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="TRAY_EXISTS">
+      <RegistrySearch Id="TrayRunValue" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Rog20Control" Type="raw" />
+    </Property>
+
+    <!-- ============================================================ choices (public, so silent installs can set them) -->
+    <!-- ENGINETASK=1: register the engine's logon task (default on; on an upgrade, on if the task exists; ENGINETASK=0 skips it).
+         UITRAY=1: control app in the tray at logon (default off; on an upgrade, on if it was).
+         INSTALL_PAWNIO / INSTALL_PRESENTMON / INSTALL_OPENRGB: run the winget installs after setup (dialog only).
+         REMOVEUSERDATA=1 on uninstall: also delete settings, logs and fan state. -->
+    <Property Id="ENGINETASK" Secure="yes" />
+    <Property Id="UITRAY" Secure="yes" />
+    <Property Id="INSTALL_PAWNIO" Secure="yes" />
+    <Property Id="INSTALL_PRESENTMON" Secure="yes" />
+    <Property Id="INSTALL_OPENRGB" Secure="yes" />
+    <Property Id="REMOVEUSERDATA" Secure="yes" />
+
+    <SetProperty Id="ENGINETASK" Value="1" After="AppSearch" Sequence="both"
+                 Condition="NOT ENGINETASK AND (NOT (WIX_UPGRADE_DETECTED OR Installed) OR TASK_EXISTS)" />
+    <SetProperty Id="UITRAY" Value="1" After="AppSearch" Sequence="both" Condition="NOT UITRAY AND TRAY_EXISTS" />
+    <SetProperty Id="INSTALL_PAWNIO" Value="-PawnIO" After="AppSearch" Sequence="ui" Condition="NOT Installed AND NOT PAWNIO_FOUND" />
+    <SetProperty Id="INSTALL_PRESENTMON" Value="-PresentMon" After="AppSearch" Sequence="ui"
+                 Condition="NOT Installed AND NOT PRESENTMON_USER AND NOT PRESENTMON_MACHINE" />
+
+    <SetProperty Id="USERDATA_ROAMING" Value="[AppDataFolder]Rog20Monitor" Before="Wix4RemoveFoldersEx_X64" Sequence="execute"
+                 Condition="REMOVEUSERDATA = &quot;1&quot; AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    <SetProperty Id="USERDATA_LOCAL" Value="[LocalAppDataFolder]Rog20Monitor" Before="Wix4RemoveFoldersEx_X64" Sequence="execute"
+                 Condition="REMOVEUSERDATA = &quot;1&quot; AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    <SetProperty Id="USERDATA_MACHINE" Value="[CommonAppDataFolder]Rog20Monitor" Before="Wix4RemoveFoldersEx_X64" Sequence="execute"
+                 Condition="REMOVEUSERDATA = &quot;1&quot; AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+
+    <!-- ============================================================ custom actions
+         All run programs through WixQuietExec (no console window, output in the MSI log). Deferred ones get their
+         command line from a property named after them. -->
+
+    <!-- Removing (uninstall, or the old version during an upgrade): stop the control app and the engine, drop the task. -->
+    <CustomAction Id="QuitControlOld" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <SetProperty Action="SetQuitControlOld" Id="QuitControlOld" Value="&quot;[INSTALLFOLDER]Rog20Control.exe&quot; --quit" Before="QuitControlOld" Sequence="execute" />
+    <CustomAction Id="QuitEngineOld" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Action="SetQuitEngineOld" Id="QuitEngineOld" Value="&quot;[ENGINEDIR]Rog20Monitor.exe&quot; --quit" Before="QuitEngineOld" Sequence="execute" />
+    <CustomAction Id="RemoveTask" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Action="SetRemoveTask" Id="RemoveTask" Value="&quot;[ENGINEDIR]Rog20Monitor.exe&quot; --uninstall-task" Before="RemoveTask" Sequence="execute" />
+    <!-- The tray Run value may have been written by the app itself rather than by this package. -->
+    <CustomAction Id="RemoveTrayRun" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <SetProperty Action="SetRemoveTrayRun" Id="RemoveTrayRun"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Rog20Control /f"
+                 Before="RemoveTrayRun" Sequence="execute" />
+
+    <!-- Installing: stop any other engine (an older build run from elsewhere would hold the screens), register the
+         task for this exe and start it, unless the prerequisites script will start it once PawnIO/PresentMon are in. -->
+    <CustomAction Id="QuitEngineOther" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Action="SetQuitEngineOther" Id="QuitEngineOther" Value="&quot;[#EngineExe]&quot; --quit" Before="QuitEngineOther" Sequence="execute" />
+    <SetProperty Id="ENGINE_RUNARG" Value="--run" After="AppSearch" Sequence="execute" Condition="NOT INSTALL_PAWNIO AND NOT INSTALL_PRESENTMON" />
+    <!-- A failed registration doesn't fail the install: the control app can register the task later (Settings). -->
+    <CustomAction Id="RegisterTask" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Action="SetRegisterTask" Id="RegisterTask" Value="&quot;[#EngineExe]&quot; --install-task --user [UserSID] [ENGINE_RUNARG]"
+                 Before="RegisterTask" Sequence="execute" />
+
+    <InstallExecuteSequence>
+      <Custom Action="QuitControlOld" After="InstallInitialize" Condition="Installed" />
+      <Custom Action="QuitEngineOld" After="QuitControlOld" Condition="Installed" />
+      <Custom Action="RemoveTask" After="QuitEngineOld" Condition="REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RemoveTrayRun" After="RemoveTask" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="QuitEngineOther" After="InstallFiles" Condition="NOT REMOVE~=&quot;ALL&quot; AND ENGINETASK = &quot;1&quot;" />
+      <Custom Action="RegisterTask" After="QuitEngineOther" Condition="NOT REMOVE~=&quot;ALL&quot; AND ENGINETASK = &quot;1&quot;" />
+    </InstallExecuteSequence>
+
+    <!-- After a successful install, from the Finish button (outside the install transaction, as the user):
+         the winget prerequisites script, or just the control app. -->
+    <CustomAction Id="LaunchPrereqs" Directory="INSTALLFOLDER" Execute="immediate" Impersonate="yes" Return="asyncNoWait"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]Install-Prerequisites.ps1&quot; [INSTALL_PAWNIO] [INSTALL_PRESENTMON] [INSTALL_OPENRGB] [PREREQ_START] [PREREQ_OPEN]" />
+    <CustomAction Id="LaunchControl" Directory="INSTALLFOLDER" Execute="immediate" Impersonate="yes" Return="asyncNoWait"
+                  ExeCommand="&quot;[INSTALLFOLDER]Rog20Control.exe&quot;" />
+
+    <!-- Interactive installs also close the installed control app when you click Install/Repair/Remove (Ui.wxs),
+         before the transaction starts, so its files are free when Windows Installer checks for files in use. -->
+    <CustomAction Id="QuitControlUi" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Impersonate="yes" Return="ignore" />
+    <Property Id="OLD_CONTROL_EXE">
+      <RegistrySearch Id="OldControlDir" Root="HKLM" Key="Software\Rog20" Name="InstallDir" Type="directory" Bitness="always64">
+        <FileSearch Id="OldControlExe" Name="Rog20Control.exe" />
+      </RegistrySearch>
+    </Property>
+
+    <UIRef Id="Rog20UI" />
+  </Package>
+</Wix>

@@ -34,8 +34,12 @@ using SkiaSharp;
 //   Rog20Monitor --quit          ask the running engine to exit cleanly and wait for it. Use this instead of
 //                                killing it: a kill mid-frame leaves a screen holding half a JPEG, which has
 //                                wedged an AIO screen until its USB cable was replugged.
+//   Rog20Monitor --install-task --user SID [--run]  /  --uninstall-task
+//                                register or remove the scheduled task for this exe (the installer; TaskSetup.cs)
 
 if (args.Contains("--quit")) return QuitRunningEngine();
+// The installer: register or remove the scheduled task (TaskSetup.cs); no hardware is touched.
+if (TaskSetup.Wants(args)) return TaskSetup.Run(args);
 // Fans: the watchdog the engine starts for itself (FanController.cs); it never touches the screens.
 int watchdogArg = Array.IndexOf(args, "--fan-watchdog");
 if (watchdogArg >= 0 && watchdogArg + 1 < args.Length) return FanController.RunWatchdog(int.Parse(args[watchdogArg + 1]));

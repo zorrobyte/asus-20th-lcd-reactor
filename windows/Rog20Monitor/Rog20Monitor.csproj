@@ -15,8 +15,9 @@
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.13" />
     <PackageReference Include="System.Management" Version="10.0.13" />
-    <!-- Only for its native libjpeg-turbo build (turbojpeg.dll), called directly from Jpeg.cs. -->
-    <PackageReference Include="Quamotion.TurboJpegWrapper" Version="2.0.32" IncludeAssets="native" PrivateAssets="all" />
+    <!-- Only for its native libjpeg-turbo build (turbojpeg.dll + vcruntime140.dll), called directly from Jpeg.cs.
+         Not PrivateAssets="all": that also keeps the native files out of dotnet publish (the installer). -->
+    <PackageReference Include="Quamotion.TurboJpegWrapper" Version="2.0.32" IncludeAssets="native" />
     <PackageReference Include="SkiaSharp" Version="4.153.1" />
     <PackageReference Include="Vortice.Direct3D12" Version="3.8.3" />
   </ItemGroup>

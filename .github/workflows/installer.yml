@@ -1,0 +1,54 @@
+# Builds the MSI for a version tag (v1.2.3) and keeps it as a workflow artifact. If a GitHub release for that tag
+# already exists, the MSI is attached to it; the workflow never creates releases or tags itself.
+# Run it by hand (workflow_dispatch) to get a test build without tagging.
+name: installer
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Product version (x.y.z)'
+        default: '0.0.1'
+
+permissions:
+  contents: write   # only for attaching the MSI to an existing release
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME -replace '^v', '' } else { '${{ inputs.version }}' }
+          if ($v -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "not a version: $v" }
+          "value=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build MSI
+        shell: pwsh
+        run: ./installer/build.ps1 -Version ${{ steps.version.outputs.value }} -Out artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rog20Setup-${{ steps.version.outputs.value }}-x64
+          path: artifacts/*.msi
+          if-no-files-found: error
+
+      - name: Attach to the release, if there is one
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $env:GITHUB_REF_NAME (Get-ChildItem artifacts/*.msi).FullName --clobber --repo $env:GITHUB_REPOSITORY }
+          else { "no release for $env:GITHUB_REF_NAME; the MSI is in the workflow artifacts"; exit 0 }
