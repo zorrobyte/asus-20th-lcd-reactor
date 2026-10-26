@@ -13,3 +13,5 @@ android/Rog20Native/build/
 installer/bin/
 installer/obj/
 artifacts/
+# Qt, jom and aqtinstall fetched by installer\Build-OpenRGB.ps1 (default tools folder)
+.tools/

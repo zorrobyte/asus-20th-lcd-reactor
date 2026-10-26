@@ -1,8 +1,9 @@
 <Project Sdk="WixToolset.Sdk/6.0.2">
 
   <!-- The Windows installer: `dotnet build installer -c Release` publishes both apps self-contained for win-x64
-       (no .NET runtime needed on the target) and packs them into bin\x64\Release\Rog20Setup-<version>-x64.msi.
-       installer\build.ps1 wraps this; ProductVersion picks the version (default 0.1.0). -->
+       (no .NET runtime needed on the target) and packs them, the OpenRGB build staged by Build-OpenRGB.ps1
+       (OpenRgbDir, default obj\openrgb-dist) and rig\ into bin\x64\Release\Rog20Setup-<version>-x64.msi.
+       installer\build.ps1 runs both steps; ProductVersion picks the version (default 0.1.0). -->
   <PropertyGroup>
     <ProductVersion Condition="'$(ProductVersion)' == ''">0.1.0</ProductVersion>
     <InstallerPlatform>x64</InstallerPlatform>
@@ -12,7 +13,10 @@
     <AppPublishRoot>$(MSBuildThisFileDirectory)obj\publish\$(ProductVersion)\</AppPublishRoot>
     <EnginePublishDir>$(AppPublishRoot)Rog20Monitor\</EnginePublishDir>
     <ControlPublishDir>$(AppPublishRoot)Rog20Control\</ControlPublishDir>
-    <DefineConstants>ProductVersion=$(ProductVersion);RepoDir=$(RepoDir);EngineDir=$(EnginePublishDir);ControlDir=$(ControlPublishDir)</DefineConstants>
+    <OpenRgbDir Condition="'$(OpenRgbDir)' == ''">$(MSBuildThisFileDirectory)obj\openrgb-dist\</OpenRgbDir>
+    <OpenRgbDir>$([MSBuild]::EnsureTrailingSlash('$(OpenRgbDir)'))</OpenRgbDir>
+    <RigDir>$(RepoDir)rig\</RigDir>
+    <DefineConstants>ProductVersion=$(ProductVersion);RepoDir=$(RepoDir);EngineDir=$(EnginePublishDir);ControlDir=$(ControlPublishDir);OpenRgbDir=$(OpenRgbDir);RigDir=$(RigDir)</DefineConstants>
     <!-- ICE61: same-version upgrades are allowed on purpose (rebuilds of one version replace each other).
          ICE43/ICE57: Start menu shortcuts in a per-machine package (ALLUSERS=1) are all-users, not per-user.
          ICE91: the optional tray Run value is per-user data in a per-machine package; it belongs to the installing user. -->
@@ -27,7 +31,15 @@
   <ItemGroup>
     <None Include="Install-Prerequisites.ps1" />
     <None Include="build.ps1" />
+    <None Include="Build-OpenRGB.ps1" />
   </ItemGroup>
+
+  <!-- OpenRGB is built by Build-OpenRGB.ps1 (Qt, MSVC), not by MSBuild; this only checks it is staged. -->
+  <Target Name="CheckOpenRgb" BeforeTargets="CoreCompile;Compile">
+    <Error Condition="!Exists('$(OpenRgbDir)OpenRGB.exe') Or !Exists('$(OpenRgbDir)Qt6Core.dll') Or !Exists('$(OpenRgbDir)platforms\qwindows.dll')"
+           Text="No staged OpenRGB build in $(OpenRgbDir). Run installer\build.ps1 (it builds openrgb\ first), or installer\Build-OpenRGB.ps1, or pass -p:OpenRgbDir=..." />
+    <Error Condition="!Exists('$(RigDir)profiles\rig-green.json')" Text="rig\profiles\rig-green.json is missing" />
+  </Target>
 
   <!-- Publish both apps before the MSI is linked. A separate Restore call (with a property that forces a fresh
        evaluation) is needed because the runtime identifier changes the restore graph. Satellite resources are
