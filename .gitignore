@@ -35,11 +35,6 @@ windows/**/bin/
 windows/**/obj/
 android/**/bin/
 android/**/obj/
-# Godot
-godot/**/.godot/
-godot/**/out/
 android/Rog20Native/build/
 .claude/
 
-# The C build output above is named "reactor"; the Godot scene folder of the same name is source.
-!godot/reactor/

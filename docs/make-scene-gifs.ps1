@@ -1,7 +1,6 @@
 # Renders README media for scenes with the engine's --preview-scene/--preview-anim (synthetic sensors, no
 # screens or admin needed): a full-resolution PNG and an animated GIF (at half resolution, the size the
-# screens are fed) for each target the scene supports. Godot scenes work too (their renderers start on the
-# iGPU for the duration).
+# screens are fed) for each target the scene supports.
 #   .\docs\make-scene-gifs.ps1 thermals power threads        # -> docs/scenes/<id>-gpu.png/.gif, <id>-aio.png/.gif
 [CmdletBinding(PositionalBinding = $false)]
 param([Parameter(Mandatory, ValueFromRemainingArguments)][string[]]$Ids, [double]$Seconds = 5)
@@ -15,7 +14,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # Build to a temp folder: the live engine may be running from the normal bin folder.
 dotnet build "$repo\windows\Rog20Monitor" -c Release -o $build | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-$env:ROG20_DEMO = '1'; $env:ROG20_NO_HID = '1'; $env:ROG20_GODOT_PROJECTS = Join-Path $repo 'godot'
+$env:ROG20_DEMO = '1'; $env:ROG20_NO_HID = '1'
 
 foreach ($id in $Ids) {
     $dir = Join-Path $work $id
