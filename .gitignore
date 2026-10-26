@@ -38,3 +38,8 @@ android/**/obj/
 android/Rog20Native/build/
 .claude/
 
+
+# Installer build output (installeruild.ps1, dotnet build installer)
+installer/bin/
+installer/obj/
+artifacts/

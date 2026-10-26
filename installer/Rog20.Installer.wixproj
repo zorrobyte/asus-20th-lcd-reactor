@@ -1,0 +1,55 @@
+<Project Sdk="WixToolset.Sdk/6.0.2">
+
+  <!-- The Windows installer: `dotnet build installer -c Release` publishes both apps self-contained for win-x64
+       (no .NET runtime needed on the target) and packs them into bin\x64\Release\Rog20Setup-<version>-x64.msi.
+       installer\build.ps1 wraps this; ProductVersion picks the version (default 0.1.0). -->
+  <PropertyGroup>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.1.0</ProductVersion>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Platform>x64</Platform>
+    <OutputName>Rog20Setup-$(ProductVersion)-x64</OutputName>
+    <RepoDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</RepoDir>
+    <AppPublishRoot>$(MSBuildThisFileDirectory)obj\publish\$(ProductVersion)\</AppPublishRoot>
+    <EnginePublishDir>$(AppPublishRoot)Rog20Monitor\</EnginePublishDir>
+    <ControlPublishDir>$(AppPublishRoot)Rog20Control\</ControlPublishDir>
+    <DefineConstants>ProductVersion=$(ProductVersion);RepoDir=$(RepoDir);EngineDir=$(EnginePublishDir);ControlDir=$(ControlPublishDir)</DefineConstants>
+    <!-- ICE61: same-version upgrades are allowed on purpose (rebuilds of one version replace each other).
+         ICE43/ICE57: Start menu shortcuts in a per-machine package (ALLUSERS=1) are all-users, not per-user.
+         ICE91: the optional tray Run value is per-user data in a per-machine package; it belongs to the installing user. -->
+    <SuppressIces>ICE43;ICE57;ICE61;ICE91</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="6.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Install-Prerequisites.ps1" />
+    <None Include="build.ps1" />
+  </ItemGroup>
+
+  <!-- Publish both apps before the MSI is linked. A separate Restore call (with a property that forces a fresh
+       evaluation) is needed because the runtime identifier changes the restore graph. Satellite resources are
+       limited to English: WPF otherwise ships a dozen localisation folders the app never uses. -->
+  <Target Name="PublishApps" BeforeTargets="CoreCompile;Compile">
+    <PropertyGroup>
+      <_AppPublishProps>Configuration=Release;RuntimeIdentifier=win-x64;SelfContained=true;Version=$(ProductVersion);SatelliteResourceLanguages=en;DebugType=embedded</_AppPublishProps>
+    </PropertyGroup>
+    <RemoveDir Directories="$(AppPublishRoot)" />
+    <MSBuild Projects="$(RepoDir)windows\Rog20Monitor\Rog20Monitor.csproj;$(RepoDir)windows\Rog20Control\Rog20Control.csproj"
+             Targets="Restore" Properties="$(_AppPublishProps);_Rog20Restore=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="$(RepoDir)windows\Rog20Monitor\Rog20Monitor.csproj" Targets="Publish" Properties="$(_AppPublishProps);PublishDir=$(EnginePublishDir)" />
+    <MSBuild Projects="$(RepoDir)windows\Rog20Control\Rog20Control.csproj" Targets="Publish" Properties="$(_AppPublishProps);PublishDir=$(ControlPublishDir)" />
+    <!-- Symbols stay embedded in our own assemblies; package symbol files (libSkiaSharp.pdb is 90 MB) don't ship. -->
+    <ItemGroup>
+      <_Rog20PublishedPdb Include="$(AppPublishRoot)**\*.pdb" />
+    </ItemGroup>
+    <Delete Files="@(_Rog20PublishedPdb)" />
+    <!-- The native pieces the engine loads by file name; a missing one would only show up at runtime. -->
+    <Error Condition="!Exists('$(EnginePublishDir)Rog20Monitor.exe') Or !Exists('$(ControlPublishDir)Rog20Control.exe')" Text="publishing the apps failed" />
+    <Error Condition="!Exists('$(EnginePublishDir)turbojpeg.dll') Or !Exists('$(EnginePublishDir)libSkiaSharp.dll') Or !Exists('$(EnginePublishDir)LibreHardwareMonitorLib.dll') Or !Exists('$(ControlPublishDir)libSkiaSharp.dll')"
+           Text="a native dependency is missing from the published apps (turbojpeg.dll, libSkiaSharp.dll or LibreHardwareMonitorLib.dll)" />
+  </Target>
+
+</Project>
