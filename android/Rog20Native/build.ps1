@@ -1,6 +1,6 @@
 # Builds Rog20Native with the Android SDK's own tools (no Gradle): aapt2 link, javac, d8, zipalign, apksigner.
 # Output: build\Rog20Screen.apk, signed with the same Xamarin debug key as the old .NET app so it can take over
-# that app's registration on the screens.
+# that app's registration on the screens. d8 and apksigner run from their jars (the SDK's wrappers for them are .bat files).
 $ErrorActionPreference = 'Stop'
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:USERPROFILE\Android\sdk" }
 $bt = "$sdk\build-tools\36.0.0"
@@ -21,7 +21,7 @@ $sources = Get-ChildItem "$PSScriptRoot\src" -Recurse -Filter *.java | ForEach-O
 Run "$jdk\bin\javac.exe" (@('--release', '11', '-classpath', $jar, '-d', "$out\classes") + $sources)
 $classes = Get-ChildItem "$out\classes" -Recurse -Filter *.class | ForEach-Object FullName
 $env:JAVA_HOME = $jdk
-Run "$bt\d8.bat" (@('--release', '--min-api', '26', '--lib', $jar, '--output', $out) + $classes)
+Run "$jdk\bin\java.exe" (@('-cp', "$bt\lib\d8.jar", 'com.android.tools.r8.D8', '--release', '--min-api', '26', '--lib', $jar, '--output', $out) + $classes)
 
 Copy-Item "$out\base.apk" "$out\unaligned.apk"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -29,7 +29,7 @@ $zip = [IO.Compression.ZipFile]::Open("$out\unaligned.apk", 'Update')
 [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$out\classes.dex", 'classes.dex')
 $zip.Dispose()
 Run "$bt\zipalign.exe" @('-f', '-p', '4', "$out\unaligned.apk", "$out\aligned.apk")
-Run "$bt\apksigner.bat" @('sign', '--ks', $keystore, '--ks-pass', 'pass:android', '--ks-key-alias', 'androiddebugkey',
+Run "$jdk\bin\java.exe" @('-jar', "$bt\lib\apksigner.jar", 'sign', '--ks', $keystore, '--ks-pass', 'pass:android', '--ks-key-alias', 'androiddebugkey',
     '--key-pass', 'pass:android', '--out', "$out\Rog20Screen.apk", "$out\aligned.apk")
-Run "$bt\apksigner.bat" @('verify', "$out\Rog20Screen.apk")
+Run "$jdk\bin\java.exe" @('-jar', "$bt\lib\apksigner.jar", 'verify', "$out\Rog20Screen.apk")
 "built $out\Rog20Screen.apk ($((Get-Item "$out\Rog20Screen.apk").Length) bytes)"
