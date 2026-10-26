@@ -67,3 +67,12 @@ public sealed class SelectedBorder : IMultiValueConverter
 
     public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>(fraction 0-1, width) -> fraction × width: the fill of a bar.</summary>
+public sealed class Fraction : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture) =>
+        values is [double f, double w] && !double.IsNaN(f) ? Math.Clamp(f, 0, 1) * w : 0.0;
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}

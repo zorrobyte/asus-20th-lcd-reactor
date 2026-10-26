@@ -13,6 +13,7 @@
             <local:GoldWhen x:Key="GoldWhen" />
             <local:Equals x:Key="Equals" />
             <local:SelectedBorder x:Key="SelectedBorder" />
+            <local:Fraction x:Key="Fraction" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

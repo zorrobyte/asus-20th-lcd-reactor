@@ -159,6 +159,13 @@ public sealed class RgbDeviceStatus
 
     /// <summary>A few current colours (#RRGGBB) for a preview swatch.</summary>
     public string[] Sample = [];
+
+    /// <summary>The device's hardware modes (OpenRGB mode names).</summary>
+    public string[] Modes = [];
+
+    /// <summary>Per LED (across the device) and per zone (the sizes of <see cref="Zones"/>, in LED order).</summary>
+    public string[] LedNames = [];
+    public int[] ZoneSizes = [];
 }
 
 public sealed class TargetStatus

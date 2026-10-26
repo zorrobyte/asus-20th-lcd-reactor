@@ -74,6 +74,8 @@
                         <RadioButton Style="{StaticResource NavItem}" Content="LIVE" Tag="&#xE7F4;" IsChecked="True" Checked="OnNav" x:Name="NavLive" />
                         <RadioButton Style="{StaticResource NavItem}" Content="SCENES" Tag="&#xF0E2;" Checked="OnNav" x:Name="NavScenes" />
                         <RadioButton Style="{StaticResource NavItem}" Content="PLAYLISTS" Tag="&#xE8FD;" Checked="OnNav" x:Name="NavPlaylists" />
+                        <RadioButton Style="{StaticResource NavItem}" Content="FANS" Tag="&#xE9CA;" Checked="OnNav" x:Name="NavFans" />
+                        <RadioButton Style="{StaticResource NavItem}" Content="RGB" Tag="&#xE790;" Checked="OnNav" x:Name="NavRgb" />
                         <RadioButton Style="{StaticResource NavItem}" Content="SETTINGS" Tag="&#xE713;" Checked="OnNav" x:Name="NavSettings" />
                         <RadioButton Style="{StaticResource NavItem}" Content="ENGINE" Tag="&#xE9D9;" Checked="OnNav" x:Name="NavEngine" />
                     </StackPanel>

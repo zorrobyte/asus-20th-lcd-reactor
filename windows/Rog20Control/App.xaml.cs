@@ -1,4 +1,5 @@
 using System.Windows;
+using Rog20Monitor;
 
 namespace Rog20Control;
 
@@ -7,6 +8,8 @@ namespace Rog20Control;
 //   Rog20Control --tray          start in the tray (what the logon entry uses)
 //   Rog20Control --screenshot DIR [--size WxH]
 //                                render every page to DIR as PNG and exit (for docs and design review)
+//   Rog20Control --screenshot DIR --fake-engine
+//                                the same against a stand-in engine with sample fan/RGB status (needs ROG20_PIPE)
 //   Rog20Control --selftest OUT [--task NAME]
 //                                check registry, playlists, settings and task XML (SelfTest.cs); exit code = failures
 // Environment (tests): ROG20_SETTINGS = settings file, ROG20_PIPE = control pipe name.
@@ -73,7 +76,8 @@ public partial class App : Application
         if (shot >= 0 && shot + 1 < args.Length)
         {
             int size = Array.IndexOf(args, "--size");
-            _ = Screenshots.Run(window, args[shot + 1], size >= 0 && size + 1 < args.Length ? args[size + 1] : "1440x900");
+            bool fake = args.Contains("--fake-engine") && DemoEngine.Start(Environment.GetEnvironmentVariable("ROG20_PIPE") ?? ControlProtocol.PipeName);
+            _ = Screenshots.Run(window, args[shot + 1], size >= 0 && size + 1 < args.Length ? args[size + 1] : "1440x900", fake);
             return;
         }
 
