@@ -101,7 +101,6 @@ Original art drawn in code; the catchphrases are the internet's. The numbers are
 | **Can It Run Crysis?**: an answer engine scans load, clock, VRAM, temperature and headroom and stamps a verdict; in game, "it's running *that* at 139 fps. So… yes." | <img src="docs/scenes/meme-crysis-gpu.gif" width="420"> |
 | **Spicy Connector**: a nervous 12V-2x6 plug glowing with board power, a spice-o-meter and a pre-flight checklist (board power only, not a connector sensor) | <img src="docs/scenes/meme-connector-gpu.gif" width="420"> |
 | **Unlimited Power**: lightning that grows with % of the power limit until "UNLIMITED POWER!!!" (it is, in fact, limited) | <img src="docs/scenes/meme-power-gpu.gif" width="420"> |
-| **RGB = More FPS**: the rainbow speeds up with load and adds a scientifically verified bonus to your frame rate | <img src="docs/scenes/meme-rgb-gpu.gif" width="420"> |
 
 | Ryujin AIO | | | |
 |---|---|---|---|
