@@ -36,10 +36,15 @@ using SkiaSharp;
 //                                wedged an AIO screen until its USB cable was replugged.
 //   Rog20Monitor --install-task --user SID [--run]  /  --uninstall-task
 //                                register or remove the scheduled task for this exe (the installer; TaskSetup.cs)
+//   Rog20Monitor --openrgb-service install|remove --exe PATH [--profile NAME] [--seed DIR]
+//   Rog20Monitor --vendor-rgb disable|restore [--user SID]  /  --seed-settings --from DIR --user SID
+//                                the installer's other system changes, recorded and undone on uninstall (RigSetup.cs)
 
 if (args.Contains("--quit")) return QuitRunningEngine();
 // The installer: register or remove the scheduled task (TaskSetup.cs); no hardware is touched.
 if (TaskSetup.Wants(args)) return TaskSetup.Run(args);
+// The installer: the OpenRGB service, vendor RGB services, rig settings (RigSetup.cs); no hardware is touched.
+if (RigSetup.Wants(args)) return RigSetup.Run(args);
 // Fans: the watchdog the engine starts for itself (FanController.cs); it never touches the screens.
 int watchdogArg = Array.IndexOf(args, "--fan-watchdog");
 if (watchdogArg >= 0 && watchdogArg + 1 < args.Length) return FanController.RunWatchdog(int.Parse(args[watchdogArg + 1]));
