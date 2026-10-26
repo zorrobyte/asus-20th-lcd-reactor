@@ -34,6 +34,8 @@ using SkiaSharp;
 //                                wedged an AIO screen until its USB cable was replugged.
 
 if (args.Contains("--quit")) return QuitRunningEngine();
+// RGB: --rgb-list / --rgb-test run only the lighting engine (no screens, no screen mutex, no control pipe; RgbTool.cs).
+if (RgbTool.Wants(args)) return RgbTool.Run(args);
 
 string? previewDir = null;
 string renderMode = "gpu", jpegMode = "turbo";
@@ -369,6 +371,11 @@ engine.Changed += s =>
     if (power != null) power.OffAfter = TimeSpan.FromMinutes(s.OffAfterMinutes);
     if (power is not { Active: false }) SetBrightness();
 };
+// RGB: lighting through the OpenRGB service on its own thread (Lighting.cs), live with settings.json; not in bench mode.
+using var rgb = benchSecs == 0 ? new RgbEngine() : null;
+rgb?.Apply(engine.Settings.Rgb);
+engine.Changed += s => rgb?.Apply(s.Rgb);
+if (rgb != null) engine.Rgb = rgb.Status;
 engine.StartControl();
 
 var sensorLoop = Task.Run(async () =>
@@ -389,6 +396,7 @@ var sensorLoop = Task.Run(async () =>
             state.Game = game;
             Snapshot snap;
             using (Prof.Measure("sensor.Read (total)")) snap = sensors.Read();
+            if (rgb?.TemperatureSensor is { } rgbSensor) rgb.Temperature = sensors.Value(rgbSensor); // RGB: temperature effect (Sensors is loop-thread only)
 
             if (links.Count > 0 || engine.HasClients) // UI: the control app previews from the same lines
             {

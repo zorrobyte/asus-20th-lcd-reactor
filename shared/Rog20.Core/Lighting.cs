@@ -8,11 +8,15 @@ namespace Rog20Monitor;
 /// <c>spectrum</c> (every LED cycling the hue together), <c>wave</c> (a rainbow travelling across the rig),
 /// <c>temperature</c> (<see cref="Color2"/> when <see cref="TempSensor"/> is at <see cref="TempLow"/>,
 /// <see cref="Color"/> at <see cref="TempHigh"/>, blended between) and <c>profile</c> (load the OpenRGB profile
-/// <see cref="Profile"/> once and leave the devices in its hardware modes).
+/// <see cref="Profile"/> once and leave the devices in its hardware modes) and <c>custom</c> (each LED its own colour,
+/// from <see cref="RgbDevice.Leds"/>).
+///
+/// Every device runs in its per-LED "Direct" mode by default; <see cref="RgbDevice.Mode"/> optionally puts one in an
+/// onboard hardware mode instead (which then survives sleep and reconnects with nothing re-sending).
 /// </summary>
 public sealed class RgbSettings
 {
-    public static readonly string[] Effects = ["off", "static", "breathing", "spectrum", "wave", "temperature", "profile"];
+    public static readonly string[] Effects = ["off", "static", "breathing", "spectrum", "wave", "temperature", "profile", "custom"];
 
     public bool Enabled { get; set; }
     public string Host { get; set; } = "127.0.0.1";
@@ -44,7 +48,12 @@ public sealed class RgbSettings
     {
         Devices ??= [];
         Devices.RemoveAll(d => d == null || string.IsNullOrWhiteSpace(d.Name));
-        foreach (var d in Devices) d.Brightness = Math.Clamp(d.Brightness, 0, 100);
+        foreach (var d in Devices)
+        {
+            d.Brightness = Math.Clamp(d.Brightness, 0, 100);
+            d.Leds ??= [];
+            if (string.IsNullOrWhiteSpace(d.Mode)) d.Mode = null;
+        }
         if (!Effects.Contains(Effect)) Effect = "static";
         Brightness = Math.Clamp(Brightness, 0, 100);
         Speed = double.IsNaN(Speed) ? 1 : Math.Clamp(Speed, 0.1, 10);
@@ -61,4 +70,27 @@ public sealed class RgbDevice
 
     /// <summary>0-100, multiplied with the master brightness (RAM is far brighter than everything else).</summary>
     public int Brightness { get; set; } = 100;
+
+    /// <summary>
+    /// Null: follow the engine effect (in Direct mode). Otherwise the OpenRGB mode name to put the device in
+    /// ("Static", "Breathing", "Spectrum Cycle", ...; see <see cref="RgbDeviceStatus.Modes"/>). The mode is sent once
+    /// (and again after a reconnect or device-list change) and the effect loop then leaves the device alone.
+    /// </summary>
+    public string? Mode { get; set; }
+
+    /// <summary>#RRGGBB for a <see cref="Mode"/> with mode-specific colours (all of them get this colour).</summary>
+    public string? ModeColor { get; set; }
+
+    /// <summary>The <see cref="Mode"/>'s speed in OpenRGB's raw units for that mode (clamped to its range); null keeps it.</summary>
+    public int? ModeSpeed { get; set; }
+
+    /// <summary>The <see cref="Mode"/>'s brightness in OpenRGB's raw units (clamped), if the mode has a brightness; null keeps it.</summary>
+    public int? ModeBrightness { get; set; }
+
+    /// <summary>
+    /// The <c>custom</c> effect: #RRGGBB per LED, by LED index across the whole device (as
+    /// <see cref="RgbDeviceStatus.LedNames"/> lists them). Missing, unparsable or beyond-the-end LEDs get
+    /// <see cref="RgbSettings.Color"/>.
+    /// </summary>
+    public List<string> Leds { get; set; } = [];
 }

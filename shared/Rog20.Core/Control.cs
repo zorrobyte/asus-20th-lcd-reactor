@@ -157,6 +157,18 @@ public sealed class RgbDeviceStatus
     public int Leds;
     public string[] Zones = [];
 
+    /// <summary>LEDs per zone, parallel to <see cref="Zones"/> (the zones split the LED list in this order).</summary>
+    public int[] ZoneSizes = [];
+
+    /// <summary>OpenRGB's LED names, by LED index across the device (for <see cref="RgbDevice.Leds"/>).</summary>
+    public string[] LedNames = [];
+
+    /// <summary>The device's OpenRGB modes (for <see cref="RgbDevice.Mode"/>).</summary>
+    public string[] Modes = [];
+
+    /// <summary>The mode the engine put the device in (Direct, a hardware mode), or "" if untouched.</summary>
+    public string Mode = "";
+
     /// <summary>A few current colours (#RRGGBB) for a preview swatch.</summary>
     public string[] Sample = [];
 }
