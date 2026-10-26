@@ -9,7 +9,9 @@ Your own software for ASUS's **ROG Edition 20** hardware, in one Windows app:
 - **RGB.** Effects, per-LED colours and per-device hardware modes for every device the OpenRGB service sees.
 
 It replaces ASUS InfoHub and Armoury Crate (screens and lighting), FanControl (fan curves) and the OpenRGB GUI
-with its Effects plugin (OpenRGB stays only as the background service that talks to the RGB hardware).
+with its Effects plugin. OpenRGB stays only as the background service that talks to the RGB hardware, and this
+repository ships its own build of it (with ROG Astral RTX 5090 Edition 20 support) in the same installer: one MSI
+sets up the whole rig, and uninstalling it puts the PC back.
 
 <p align="center">
   <img src="docs/rog-edition-20/monitor-gpu.jpg" width="880" alt="System monitor on the Astral RTX 5090 panel">
@@ -25,6 +27,7 @@ Two programs make up the app:
 |---|---|
 | **Rog20Monitor** (the engine) | Runs in the background as administrator, started at sign-in by the scheduled task `Rog20Monitor`. Reads the sensors ([LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) through the [PawnIO](https://github.com/namazso/PawnIO) driver, frame times from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon)), draws the scenes on the Ryzen's integrated Radeon GPU, streams them to the screens, runs the fan curves and drives the lights. |
 | **Rog20 Control** (the app) | A normal, unelevated window and tray icon: live previews of the three screens, the scenes and their playlists, settings, a fan curve editor and an LED painter. It talks to the engine over a local named pipe and edits `settings.json`, which the engine picks up within a second. |
+| **OpenRGB** (the service) | Our OpenRGB fork ([`openrgb/`](openrgb)), running headless as the Windows service `OpenRGB`. It owns the RGB devices; the engine sends it colours over its SDK server on `127.0.0.1:6742`. |
 
 **Contents:** [Quick start](#quick-start) · [The control app](#the-control-app) · [Scene gallery](#scene-gallery) ·
 [Configuration](#configuration) · [Fan control](#fan-control) · [RGB](#rgb) · [Hardware](#hardware) ·
@@ -35,41 +38,51 @@ Two programs make up the app:
 
 ## Quick start
 
-1. **Quit ASUS InfoHub** (better: uninstall it), and turn off Armoury Crate's lighting and any other fan or RGB
-   tool. Two programs streaming to the same screen garble every frame, two fan controllers fight over the same
-   headers, and two lighting programs repaint over each other.
+1. **Quit ASUS InfoHub** (better: uninstall it) and any other fan tool. Two programs streaming to the same screen
+   garble every frame, and two fan controllers fight over the same headers. Vendor lighting software (Armoury
+   Crate / Aura, Razer Chroma) can be switched off by the installer (step 3).
 2. **Run `Rog20Setup-<version>-x64.msi`.** It comes from this repository's Releases page when one is published, or
-   build it yourself in two minutes (see [Building the installer](#building-the-installer)). The apps are
-   self-contained: no .NET runtime is needed.
+   build it yourself with one script (see [Building from source](#building-from-source)). Everything is in it: the
+   engine, the control app and OpenRGB. The apps are self-contained (no .NET runtime needed) and OpenRGB brings its
+   own Qt and Visual C++ runtime.
 3. **Pick the options.** The setup wizard's options page shows what it found on this PC:
 
    | Option | Default | |
    |---|---|---|
    | Start the engine when I sign in | on | Registers the scheduled task `Rog20Monitor` (at your sign-in, highest privileges, no time limit, `--background`), so the engine runs elevated without a UAC prompt |
    | Start Rog20 Control in the notification area | off | The same HKCU Run entry as the app's own "start with Windows" switch |
-   | **PawnIO** driver (winget `namazso.PawnIO`) | ticked if missing | **Required** for sensors and fan control. Without it the screens still work, but most readings are empty and fans can't be controlled |
+   | **Turn off conflicting vendor RGB software** | on if ASUS or Razer lighting services are found | Stops and disables the Armoury Crate / Aura / ROG Live and Razer Chroma SDK services and turns off Windows Dynamic Lighting. What it changed is recorded, and uninstalling (or unticking this later) puts back exactly that. It doesn't uninstall Armoury Crate; the page links ASUS's uninstall tool for that |
+   | **Use this rig's settings** | off | The author's screens, playlists, fan curves and lighting ([`rig/config/rog20`](rig/config/rog20)) as your starting `settings.json`, only if you have none yet. Never overwrites settings |
+   | **PawnIO** driver (winget `namazso.PawnIO`) | ticked if missing | **Required** for sensors and fan control, and for OpenRGB's RAM and motherboard (SMBus) lights. Without it the screens still work, but most readings are empty and fans can't be controlled |
    | **Intel PresentMon** (winget `Intel.PresentMon.Console`) | ticked if missing | Optional. Game mode (FPS, frame times, frame pacing) needs it |
-   | **OpenRGB** (winget `OpenRGB.OpenRGB`) | unticked | Optional, only for RGB. Upstream OpenRGB has no RTX 5090 Edition 20 support; see [RGB](#rgb) |
 
    Ticked prerequisites are installed with winget after you click Finish, in a PowerShell window that shows what
-   it does (each installer that needs admin asks through UAC); then it starts the engine and opens Rog20 Control.
-   The same script is on the Start menu as **Rog20 prerequisites** for later.
+   it does (each installer that needs admin asks through UAC); after PawnIO it restarts the OpenRGB service (one
+   more UAC prompt) so it finds the SMBus devices, then it starts the engine and opens Rog20 Control. The same
+   script is on the Start menu as **Rog20 prerequisites** for later.
 4. **Open Rog20 Control.** The screens start showing the system monitor and the theme scenes right away. Fan
-   control and RGB are **off** until you switch them on in the **FANS** and **RGB** pages, and their defaults are
-   the author's rig: check the curves, sensors and channels against your own hardware first.
+   control and RGB are **off** until you switch them on in the **FANS** and **RGB** pages (unless you took this
+   rig's settings), and their defaults are the author's rig: check the curves, sensors and channels against your own
+   hardware first.
 
 What the installer does, exactly:
 
 | | |
 |---|---|
-| Files | `C:\Program Files\Rog20\` (Rog20 Control) and `C:\Program Files\Rog20\Engine\` (Rog20Monitor), Start menu folder **Rog20** |
+| Files | `C:\Program Files\Rog20\` (Rog20 Control), `Engine\` (Rog20Monitor), `OpenRGB\` (OpenRGB.exe with its Qt and VC++ runtime) and `Rig\` (the rig's profiles and settings, as seeds); Start menu folder **Rog20** |
+| OpenRGB service | Creates the Windows service `OpenRGB` (automatic start, LocalSystem, restarted after a crash) for `Program Files\Rog20\OpenRGB\OpenRGB.exe` and starts it. Its settings live in `OpenRGB\service_config` next to the exe; the rig's profiles ([`rig/profiles`](rig/profiles)) are copied in if a profile of that name isn't there, and `rig-green` becomes the startup and resume profile unless one is already set |
+| An existing OpenRGB | A service already called `OpenRGB` (upstream, or a hand-made install like `C:\Program Files\OpenRGB`) is **taken over**: its command line, start type and account are recorded, its `service_config` (settings and profiles) is copied over, and it is pointed at our build. Any other service running an `OpenRGB.exe` is stopped and disabled, so two never fight over the devices or port 6742. Uninstall points the taken-over service back at its own exe (or deletes it if that exe is gone) and re-enables the others. An OpenRGB *app* that is running gets a warning in the log, not a kill: close it |
 | Install | Asks any engine that is already running (an older build, say) to quit, registers the task for the installing user, and starts it, unless the prerequisites script will start it after installing PawnIO/PresentMon |
-| Upgrade | Run a newer MSI over the old one. The engine is asked to exit cleanly with its quit command (it finishes the frame, closes the screens and hands the fans back to the BIOS), never killed: a kill mid-frame can wedge an AIO screen until its USB cable is replugged. The installed control app is asked to quit too. The install folder and your task/tray choices are kept; `settings.json` is never touched |
-| Uninstall | Apps & features, or `msiexec /x Rog20Setup-<version>-x64.msi`. Quits the control app and the engine (fans back to the BIOS), removes the task and the tray Run entry, leaves your settings, logs and fan state. `msiexec /x <msi> REMOVEUSERDATA=1` deletes those too |
-| Silent | `msiexec /i Rog20Setup-<version>-x64.msi /qn` installs with the defaults; add `ENGINETASK=0` to skip the task or `UITRAY=1` for the tray entry. Prerequisites are not installed silently |
+| Upgrade | Run a newer MSI over the old one. The engine is asked to exit cleanly with its quit command (it finishes the frame, closes the screens and hands the fans back to the BIOS), never killed: a kill mid-frame can wedge an AIO screen until its USB cable is replugged. The installed control app is asked to quit and the OpenRGB service is stopped while files are replaced, then started again. The install folder, your task/tray/vendor choices, the service and its takeover record are kept; `settings.json`, OpenRGB's settings and profiles are never touched |
+| Repair | Apps & features, or `msiexec /fa Rog20Setup-<version>-x64.msi`: restores the files, re-registers the task and the service (a profile you edited is kept) |
+| Uninstall | Apps & features, or `msiexec /x Rog20Setup-<version>-x64.msi`. Quits the control app and the engine (fans back to the BIOS), removes the task, the tray Run entry and the OpenRGB service (or hands a taken-over one back), puts back the vendor services and Dynamic Lighting it turned off, and leaves your settings, logs, fan state and OpenRGB's `service_config`. `msiexec /x <msi> REMOVEUSERDATA=1` deletes those too |
+| Silent | `msiexec /i Rog20Setup-<version>-x64.msi /qn` installs with the defaults; add `ENGINETASK=0` to skip the task, `UITRAY=1` for the tray entry, `VENDORRGB=1`/`VENDORRGB=0` to force the vendor option, `RIGSETTINGS=1` for the rig's settings. Prerequisites are not installed silently |
 
-Windows Installer's Restart Manager is switched off in this package, so it never shuts processes down on its own;
-if a file is still in use, the standard "files in use" dialog asks you to close the program.
+Everything the installer changes outside its own files is recorded under `HKLM\SOFTWARE\Rog20` (`OpenRGB`,
+`VendorRgb`) and its log (`msiexec /i <msi> /l*v install.log`) lists each change. Windows Installer's Restart
+Manager is switched off in this package, so it never shuts processes down on its own; if a file is still in use,
+the standard "files in use" dialog asks you to close the program. Dynamic Lighting is a per-user setting: it is
+put back for the user who installed, if that user is signed in when you uninstall.
 
 ## The control app
 
@@ -336,12 +349,13 @@ and closes the screens cleanly.
 
 The engine drives the lights through the **OpenRGB service's SDK server** (`127.0.0.1:6742`) with its own small
 client ([`OpenRgbClient.cs`](windows/Rog20Monitor/OpenRgbClient.cs)); OpenRGB stays only as the headless device
-driver, so its GUI and the Effects plugin aren't needed. Any OpenRGB with the SDK server running works (the app
-with its SDK server started, or `OpenRGB.exe --server`). The author runs a fork with ROG Astral RTX 5090 Edition 20
-support, built and installed as the Windows service `OpenRGB` by `rig/setup.ps1` on the `rig-notes` branch of
-[zorrobyte/OpenRGB](https://github.com/zorrobyte/OpenRGB/tree/rig-notes); upstream OpenRGB (winget `OpenRGB.OpenRGB`)
-doesn't know that card. **RGB is off until you switch it on**, and Armoury Crate's lighting and OpenRGB's own
-effects have to be off, or they repaint over the engine.
+driver, so its GUI and the Effects plugin aren't needed. The installer brings that driver: our fork of OpenRGB in
+[`openrgb/`](openrgb) ([zorrobyte/OpenRGB](https://github.com/zorrobyte/OpenRGB), branch
+`asus-astral-5090-edition20`: upstream plus ROG Astral RTX 5090 Edition 20 support and a Razer device-guard fix that
+upstream lacks), installed as the Windows service `OpenRGB` (see [Quick start](#quick-start)). Any other OpenRGB with
+the SDK server running works too (`OpenRGB.exe --server`), but upstream doesn't know that card. **RGB is off until
+you switch it on**, and Armoury Crate's lighting and OpenRGB's own effects have to be off, or they repaint over the
+engine (the installer's vendor option takes care of the first).
 
 | Effect | |
 |---|---|
@@ -594,8 +608,9 @@ reply    = "1 200|400\r\nAckNumber=N+1\r\n...\r\n\r\n<json>"
 | A fan channel shows "no control" | The control identifier doesn't exist on this PC. `Rog20Monitor --list-sensors` lists the `.../control/n` identifiers; edit the channel on the FANS page. |
 | Fans stuck at one speed after a crash | The watchdog should have handed them back (`%ProgramData%\Rog20Monitor\fan-watchdog.log`). Starting the engine with fan control on, then switching it off, hands every channel back; a reboot resets the Super I/O and EC to the BIOS anyway. |
 | Fans fight or jump | Another fan program (FanControl, Armoury Crate's Fan Xpert) is writing the same headers. Close it. |
-| RGB page: "OpenRGB service not reachable" | No SDK server on `127.0.0.1:6742`. Start the OpenRGB service, or OpenRGB with its SDK server on. |
-| Lights flicker or get repainted | Armoury Crate's lighting, OpenRGB's own effects or another RGB tool is also writing. Turn them off. |
+| RGB page: "OpenRGB service not reachable" | No SDK server on `127.0.0.1:6742`. `Get-Service OpenRGB` should say Running (it takes 20 s or so after boot to detect devices); `Start-Service OpenRGB` from an elevated prompt, or Repair the installation if the service is gone (an upstream OpenRGB uninstaller can delete a service it thinks is its own). Its log is in `C:\Program Files\Rog20\OpenRGB\service_config\logs`. |
+| RAM or motherboard lights missing from the RGB page | OpenRGB started before PawnIO was installed. Restart the service (`Restart-Service OpenRGB`, elevated) or the PC. |
+| Lights flicker or get repainted | Armoury Crate's lighting, OpenRGB's own effects or another RGB tool is also writing. Turn them off (Repair with **Turn off conflicting vendor RGB software** ticked, or close the OpenRGB app if one is running next to the service). |
 | A device animates in steps | It's slow per-LED (RAM, some keyboards). Give it a hardware `mode` instead. |
 | Fan or pump RPM shows `--` on the screens | LibreHardwareMonitor doesn't name this board's NCT6701D yet. The pump is mapped to `Fan #6` and the radiator fans to `Fan #2` in [`Sensors.cs`](windows/Rog20Monitor/Sensors.cs); adjust for your board. |
 | A screen shows `offline` in `adb devices` or stops responding | Unplug the AIO's USB cable for 10 s and plug it back in. |
@@ -603,32 +618,70 @@ reply    = "1 200|400\r\nAckNumber=N+1\r\n...\r\n\r\n<json>"
 
 ## Building from source
 
-Needs the **.NET 10 SDK** (`winget install Microsoft.DotNet.SDK.10`). Everything else, the WiX Toolset included,
-comes from NuGet.
-
-### Building the installer
+One script builds everything and produces the one MSI:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Version 1.2.0
 # -> artifacts\Rog20Setup-1.2.0-x64.msi
 ```
 
-which is the same as `dotnet build installer\Rog20.Installer.wixproj -c Release -p:ProductVersion=1.2.0` (output in
-`installer\bin\x64\Release`). The project publishes both apps self-contained for win-x64 into
-`installer\obj\publish`, checks that the native pieces the engine loads by name are there (`turbojpeg.dll`,
-`libSkiaSharp.dll`, LibreHardwareMonitor with its embedded PawnIO modules), and links the MSI with the WiX Toolset
-v6 SDK:
+It needs:
+
+- the **.NET 10 SDK** (`winget install Microsoft.DotNet.SDK.10`); the WiX Toolset comes from NuGet;
+- **Visual Studio 2022 or newer with the C++ x64 tools**, for OpenRGB. The free Build Tools are enough:
+  `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`.
+  The script finds it with vswhere and stops with that command if it's missing;
+- **Qt 6.8.3** (msvc2022_64 with qt5compat) and **jom**, which it fetches into `.tools\` the first time (Qt through
+  [aqtinstall](https://github.com/miurahr/aqtinstall), run by `aqt`, `uv` or Python, whichever it finds). Point
+  `-ToolsDir` (or `ROG20_TOOLS`) at an existing folder with `Qt\6.8.3\msvc2022_64` and `jom` to reuse one.
+
+What it does:
+
+1. **OpenRGB** ([`installer/Build-OpenRGB.ps1`](installer/Build-OpenRGB.ps1)): loads the Visual Studio x64
+   environment, shadow-builds `openrgb\OpenRGB.pro` with qmake and jom in `installer\obj\openrgb-build` (incremental,
+   so later builds only recompile what changed; the first takes a while), then stages `OpenRGB.exe`, windeployqt's Qt
+   runtime, the Qt5Compat and OpenGL DLLs windeployqt misses and the Visual C++ runtime DLLs in
+   `installer\obj\openrgb-dist`. `-SkipOpenRGB` reuses that folder for installer-only changes.
+2. **The apps and the MSI**: `dotnet build installer\Rog20.Installer.wixproj -c Release -p:ProductVersion=1.2.0`
+   publishes both apps self-contained for win-x64 into `installer\obj\publish`, checks that the native pieces the
+   engine loads by name are there (`turbojpeg.dll`, `libSkiaSharp.dll`, LibreHardwareMonitor with its embedded PawnIO
+   modules) and that OpenRGB is staged, and links the MSI with the WiX Toolset v6 SDK (output in
+   `installer\bin\x64\Release`, copied to `artifacts\`).
 
 | File | |
 |---|---|
-| [`installer/Rog20.Installer.wixproj`](installer/Rog20.Installer.wixproj) | The build: publishing, version, WiX extensions |
-| [`installer/Package.wxs`](installer/Package.wxs) | Layout, shortcuts, prerequisite detection, the custom actions (quit, task, tray entry), upgrade rules |
+| [`installer/build.ps1`](installer/build.ps1) | The one build: OpenRGB, then the apps and the MSI |
+| [`installer/Build-OpenRGB.ps1`](installer/Build-OpenRGB.ps1) | Visual Studio, Qt and jom, the OpenRGB build and its staging |
+| [`installer/Rog20.Installer.wixproj`](installer/Rog20.Installer.wixproj) | Publishing, version, WiX extensions, where OpenRGB and `rig\` come from |
+| [`installer/Package.wxs`](installer/Package.wxs) | Layout, shortcuts, detection, the custom actions (quit, task, tray entry, OpenRGB service, vendor RGB, rig settings), upgrade rules |
 | [`installer/Ui.wxs`](installer/Ui.wxs) | The wizard and its options page |
 | [`installer/Install-Prerequisites.ps1`](installer/Install-Prerequisites.ps1) | The winget step after Finish, and the Start menu entry |
+| [`windows/Rog20Monitor/RigSetup.cs`](windows/Rog20Monitor/RigSetup.cs) | The engine's installer commands the custom actions run: `--openrgb-service install\|remove`, `--vendor-rgb disable\|restore`, `--seed-settings` (each records what it changes in `HKLM\SOFTWARE\Rog20` and undoes exactly that) |
 
-Pushing a tag `v1.2.0` runs [`.github/workflows/installer.yml`](.github/workflows/installer.yml), which builds the
-MSI, keeps it as a workflow artifact and attaches it to the GitHub release for that tag if one exists. It can also
-be run by hand from the Actions tab.
+Pushing a tag `v1.2.0` runs [`.github/workflows/installer.yml`](.github/workflows/installer.yml), which installs Qt
+with aqtinstall (cached between runs), runs the same script on a Windows runner (its Visual Studio has the C++
+tools), keeps the MSI as a workflow artifact and attaches it to the GitHub release for that tag if one exists. It
+can also be run by hand from the Actions tab.
+
+### Updating OpenRGB
+
+`openrgb/` is a squashed [git subtree](https://github.com/git/git/blob/master/contrib/subtree/git-subtree.adoc) of
+the fork's `asus-astral-5090-edition20` branch. Make OpenRGB changes in the fork (where upstream's history is), then
+pull them in as one commit:
+
+```powershell
+git subtree pull --prefix=openrgb https://github.com/zorrobyte/OpenRGB.git asus-astral-5090-edition20 --squash
+```
+
+To take a newer upstream OpenRGB, merge upstream (`https://gitlab.com/CalcProgrammer1/OpenRGB.git`, `master`) into
+the fork's branch first, then run the same pull. Small fixes made here can go back with
+`git subtree push --prefix=openrgb https://github.com/zorrobyte/OpenRGB.git <new-branch>`.
+
+### The rig
+
+[`rig/`](rig) is the author's rig as data: the OpenRGB profiles and the Rog20 settings the installer seeds (see
+[`rig/README.md`](rig/README.md)). After changing lighting, fan curves or screen settings, run
+`powershell -File rig\sync-from-system.ps1`, then commit; the next MSI carries them.
 
 ### Running from a source build
 
@@ -640,7 +693,9 @@ dotnet build windows\Rog20Control -c Release
 
 The control app finds the engine next to itself (`Engine\Rog20Monitor.exe`, the installed layout) or in the
 repository's build output, and "Start engine" / the startup switch register the task for whichever it found. A
-source build also needs PawnIO and PresentMon (`winget install namazso.PawnIO Intel.PresentMon.Console`). The engine
+source build also needs PawnIO and PresentMon (`winget install namazso.PawnIO Intel.PresentMon.Console`), and for RGB
+an OpenRGB SDK server (the installed service, or `installer\obj\openrgb-dist\OpenRGB.exe --server` after
+`installer\Build-OpenRGB.ps1`). The engine
 runs as administrator (its manifest asks for it); run it from a console to see its log, and stop it with `--quit`.
 
 ### Tests
@@ -673,14 +728,21 @@ A scene is one class in `shared/Rog20.Core` (see [`Scenes/ClockScene.cs`](shared
 | `windows/Rog20Monitor` | The engine |
 | `windows/Rog20Control` | The control app |
 | `shared/Rog20.Core` | Scenes, drawing, settings, fan math, the control protocol (shared by the engine, the app and the Android renderer) |
-| `installer` | The MSI |
+| `openrgb` | Our OpenRGB fork (GPL-2.0), a squashed git subtree of [zorrobyte/OpenRGB](https://github.com/zorrobyte/OpenRGB) `asus-astral-5090-edition20`; built by the installer and run as the `OpenRGB` service |
+| `rig` | The author's rig as data: OpenRGB profiles and Rog20 settings the installer seeds, `sync-from-system.ps1`, small dev tools |
+| `installer` | The one build (`build.ps1`, `Build-OpenRGB.ps1`) and the MSI |
 | `android` | The shelved on-screen renderer (Rog20Screen) and tools |
 | `windows/PROTOCOL.md` | The screen protocol write-up |
 | `docs` | README media; `docs/rog-edition-20` and `docs/scenes` are this app's |
 
 ## License
 
-[MIT](LICENSE).
+Everything in this repository is [MIT](LICENSE), **except [`openrgb/`](openrgb)**, which is OpenRGB and stays under
+its own licence, the [GNU GPL v2](openrgb/LICENSE) (with the third-party licences of its `dependencies/`). The two
+are separate programs that only talk over OpenRGB's network SDK protocol. The MSI ships them side by side as an
+aggregate, and the complete corresponding source of the OpenRGB build in it is this repository's `openrgb/` at the
+commit the MSI was built from. The Qt and Visual C++ runtime DLLs next to OpenRGB.exe are redistributed under their
+own terms (Qt under the LGPL v3, unmodified and loaded as DLLs; Microsoft's Visual C++ redistributable licence).
 
 ## Disclaimer
 
