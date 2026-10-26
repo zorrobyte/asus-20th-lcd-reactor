@@ -76,7 +76,7 @@ app's gallery or playlists.
 |---|---|---|---|
 | **Ryzen**: the 9950X3D2 package, CCD1 on top and CCD2 below with V-Cache, per-core load and power, the I/O die | <img src="docs/scenes/ryzen-aio.gif" width="230"> | **Core Power**: per-core power and voltage for all 16 cores | <img src="docs/scenes/core-power-aio.gif" width="230"> |
 | **Threads**: all 32 threads as a scrolling heat map, grouped by core | <img src="docs/scenes/threads-aio.gif" width="230"> | **Cooling**: the Ryujin's pump and fans at real relative speeds with duty, and a "keeping up?" verdict with heat vs fan-effort history | <img src="docs/scenes/cooling-aio.gif" width="230"> |
-| **Memory**: the four DIMMs in their slots, each tinted by its own temperature, filling with use | <img src="docs/scenes/memory-aio.gif" width="230"> | **Hourglass**: CPU above, GPU below, the gap between the screens is the neck; GPU-bound, CPU-bound or balanced at a glance | <img src="docs/scenes/hourglass-aio.gif" width="230"> |
+| **Memory**: the four DIMMs in their slots, each tinted by its own temperature, filling with use | <img src="docs/scenes/memory-aio.gif" width="230"> | | |
 
 ### Both screens
 
