@@ -220,7 +220,9 @@ public static class RigSetup
             if (previousExe == null) return;
             string from = Path.Combine(Path.GetDirectoryName(previousExe)!, "service_config");
             if (!Directory.Exists(from) || File.Exists(Path.Combine(ConfigDir, "OpenRGB.json"))) return;
-            foreach (string rel in new[] { "OpenRGB.json", "sizes.ors" }.Concat(
+            // Every settings file at the top (OpenRGB.json; Configuration.json holds the zone sizes of resizable
+            // headers, so without it an ARGB header comes back with 1 LED; sizes.ors on older builds), then profiles.
+            foreach (string rel in Directory.GetFiles(from).Select(Path.GetFileName).OfType<string>().Concat(
                          Directory.Exists(Path.Combine(from, "profiles"))
                              ? Directory.GetFiles(Path.Combine(from, "profiles")).Select(f => Path.Combine("profiles", Path.GetFileName(f)))
                              : []))

@@ -546,26 +546,16 @@
     "enabled": true,
     "host": "127.0.0.1",
     "port": 6742,
-    "effect": "wave",
+    "effect": "static",
     "color": "#00FF00",
     "color2": "#0040FF",
-    "brightness": 100,
+    "brightness": 30,
     "speed": 1,
     "profile": "rig-green",
     "tempSensor": "/amdcpu/0/temperature/2",
     "tempLow": 45,
     "tempHigh": 85,
     "devices": [
-      {
-        "name": "Kingston Fury DDR5 DRAM",
-        "enabled": true,
-        "brightness": 100,
-        "mode": "Static",
-        "modeColor": "#000000",
-        "modeSpeed": null,
-        "modeBrightness": 0,
-        "leds": []
-      },
       {
         "name": "ENE DRAM",
         "enabled": true,
@@ -610,7 +600,23 @@
         "modeSpeed": null,
         "modeBrightness": null,
         "leds": []
+      },
+      {
+        "name": "Kingston Fury DDR5 DRAM",
+        "enabled": true,
+        "brightness": 100,
+        "mode": "Static",
+        "modeColor": "#000000",
+        "modeSpeed": null,
+        "modeBrightness": 0,
+        "leds": []
       }
     ]
+  },
+  "input": {
+    "enabled": true,
+    "device": "VID_1532\u0026PID_028D",
+    "vertical": "volume",
+    "horizontal": "pass"
   }
 }
