@@ -314,8 +314,8 @@
         "responseDown": 40
       },
       {
-        "name": "Blower NVMe5",
-        "sensor": "/nvme/5/temperature/0",
+        "name": "Blower NVMe3",
+        "sensor": "/nvme/3/temperature/0",
         "points": [
           {
             "t": 0,
@@ -471,7 +471,7 @@
           "Blower GPU",
           "Blower NVMe1",
           "Blower NVMe4",
-          "Blower NVMe5"
+          "Blower NVMe3"
         ],
         "minPercent": 0,
         "startPercent": 13,
