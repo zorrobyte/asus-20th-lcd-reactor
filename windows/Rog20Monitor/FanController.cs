@@ -40,6 +40,8 @@ public sealed class FanController : IDisposable
     private readonly Sensors _sensors;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<string, CurveState> _curveStates = [];
+    private readonly Dictionary<string, CurveSensors> _curveSensors = [];
+    private readonly Dictionary<string, string> _loggedHealth = [];
     private readonly Dictionary<string, ChannelState> _channelStates = [];
     private readonly Dictionary<string, ISensor> _owned = []; // control identifier -> its sensor (sensor.Control is the IControl)
     private readonly Dictionary<string, int> _forced = [];
@@ -91,20 +93,39 @@ public sealed class FanController : IDisposable
         var s = _settings;
         var status = new FanStatus { Active = s.Enabled && _sensors.Computer != null };
         if (_sensors.Computer == null) status.Error = "no hardware access (demo mode)";
-        var outputs = new Dictionary<string, double>();
+        var outputs = new Dictionary<string, double?>();
+        var warnings = new List<string>();
         foreach (var c in s.Curves)
         {
             if (!_curveStates.TryGetValue(c.Name, out var cs)) _curveStates[c.Name] = cs = new CurveState();
-            float temp = Temp(c.Sensor);
-            double output = cs.Eval(c, temp, now);
-            outputs[c.Name] = output;
-            status.Curves.Add(new FanCurveStatus { Name = c.Name, Sensor = c.Sensor, Temp = temp, Used = (float)cs.UsedTemp, Output = (float)output });
+            // Keyed by name and sensor text, so editing a curve's sensor starts its "seen" bookkeeping afresh.
+            string key = c.Name + "\n" + c.Sensor;
+            if (!_curveSensors.TryGetValue(key, out var sens)) _curveSensors[key] = sens = new CurveSensors();
+            var readings = CurveSensors.Ids(c.Sensor).Select(id => _sensors.TryValue(id, out var v) ? new SensorReading(id, true, v) : new SensorReading(id, false, float.NaN)).ToList();
+            float temp = sens.Temp(readings, now);
+            var cstat = new FanCurveStatus { Name = c.Name, Sensor = c.Sensor, Temp = temp, Health = sens.Health.ToString().ToLowerInvariant() };
+            if (sens.Health == SensorHealth.Missing)
+            {
+                outputs[c.Name] = null;
+                warnings.Add($"curve \"{c.Name}\" left out: no sensor {string.Join(", ", sens.Missing)}");
+            }
+            else
+            {
+                double output = cs.Eval(c, temp, now);
+                outputs[c.Name] = output;
+                (cstat.Used, cstat.Output) = ((float)cs.UsedTemp, (float)output);
+                if (sens.Health == SensorHealth.Failed) warnings.Add($"curve \"{c.Name}\": sensor stopped reading, full speed");
+                else if (sens.Missing.Count > 0) warnings.Add($"curve \"{c.Name}\": no sensor {string.Join(", ", sens.Missing)} (using the rest of its list)");
+            }
+            LogHealth(c.Name, sens);
+            status.Curves.Add(cstat);
         }
+        foreach (var key in _curveSensors.Keys.Where(k => s.Curves.All(c => c.Name + "\n" + c.Sensor != k)).ToList()) _curveSensors.Remove(key);
         var errors = new List<string>();
         foreach (var ch in s.Channels)
         {
-            // Unknown curve names count as full speed rather than being skipped: a typo must not mean "off".
-            double target = ch.Curves.Count == 0 ? 100 : ch.Curves.Max(n => outputs.TryGetValue(n, out var o) ? o : 100);
+            double target = FanMath.ChannelTarget(ch, outputs, out bool blind);
+            if (blind) warnings.Add($"{ch.Name}: none of its curves has a sensor, full speed");
             var cst = new FanChannelStatus { Name = ch.Name, Control = ch.Control, Target = (float)target };
             if (ch.Control.StartsWith(EcPrefix))
             {
@@ -133,17 +154,25 @@ public sealed class FanController : IDisposable
             status.Channels.Add(cst);
         }
         if (errors.Count > 0) status.Error = string.Join("; ", errors);
+        if (warnings.Count > 0 && s.Enabled) status.Warning = string.Join("; ", warnings);
         lock (_statusGate) _status = status;
     }
 
-    /// <summary>A curve's temperature: one sensor, or the hottest of a comma-separated list (NaN only if none reads).</summary>
-    private float Temp(string sensors)
+    /// <summary>Logs a curve's sensor health when it changes (not every second).</summary>
+    private void LogHealth(string curve, CurveSensors sens)
     {
-        if (!sensors.Contains(',')) return _sensors.Value(sensors);
-        float max = float.NaN;
-        foreach (var id in sensors.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-            if (_sensors.Value(id) is var v && !float.IsNaN(v) && !(v <= max)) max = v;
-        return max;
+        string now = sens.Health + (sens.Missing.Count > 0 ? " missing " + string.Join(", ", sens.Missing) : "");
+        if (_loggedHealth.TryGetValue(curve, out var was) ? was == now : now == nameof(SensorHealth.Ok)) return;
+        _loggedHealth[curve] = now;
+        string what = sens.Health switch
+        {
+            SensorHealth.Ok when sens.Missing.Count > 0 => $"reading, but no sensor {string.Join(", ", sens.Missing)} (left out of its list)",
+            SensorHealth.Ok => "sensor reading again",
+            SensorHealth.Held => $"sensor stopped reading; holding the last reading for {CurveSensors.HoldSeconds:0} s",
+            SensorHealth.Failed => "sensor stopped reading; full speed until it's back",
+            _ => $"no sensor {string.Join(", ", sens.Missing)} (gone, renumbered or a typo; see --list-sensors); curve left out of its channels",
+        };
+        Console.WriteLine($"{DateTime.Now:HH:mm:ss} fans: curve \"{curve}\": {what}");
     }
 
     // ---------------------------------------------------------------- the embedded controller (EF_FAN)

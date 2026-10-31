@@ -248,8 +248,8 @@
         "responseDown": 20
       },
       {
-        "name": "Blower NVMe1",
-        "sensor": "/nvme/1/temperature/0",
+        "name": "Blower 990 A",
+        "sensor": "/nvme/slot:PCIROOT(0)#PCI(0201)#PCI(0000)#PCI(0000)#PCI(0000)#PCI(0400)#PCI(0000)/temperature/0",
         "points": [
           {
             "t": 0,
@@ -281,8 +281,8 @@
         "responseDown": 40
       },
       {
-        "name": "Blower NVMe4",
-        "sensor": "/nvme/4/temperature/0",
+        "name": "Blower 990 C",
+        "sensor": "/nvme/slot:PCIROOT(0)#PCI(0201)#PCI(0000)#PCI(0800)#PCI(0000)#PCI(0800)#PCI(0000)#PCI(0C00)#PCI(0000)/temperature/0",
         "points": [
           {
             "t": 0,
@@ -314,8 +314,8 @@
         "responseDown": 40
       },
       {
-        "name": "Blower NVMe3",
-        "sensor": "/nvme/3/temperature/0",
+        "name": "Blower 990 B",
+        "sensor": "/nvme/slot:PCIROOT(0)#PCI(0201)#PCI(0000)#PCI(0800)#PCI(0000)#PCI(0800)#PCI(0000)#PCI(0400)#PCI(0000)/temperature/0",
         "points": [
           {
             "t": 0,
@@ -418,7 +418,7 @@
       },
       {
         "name": "Q-Fan NVMe",
-        "sensor": "/nvme/2/temperature/0, /nvme/3/temperature/0",
+        "sensor": "/nvme/slot:PCIROOT(0)#PCI(0201)#PCI(0000)#PCI(0000)#PCI(0000)#PCI(0C00)#PCI(0000)/temperature/0",
         "points": [
           {
             "t": 0,
@@ -469,9 +469,9 @@
         "control": "/lpc/nct6701d/0/control/2",
         "curves": [
           "Blower GPU",
-          "Blower NVMe1",
-          "Blower NVMe4",
-          "Blower NVMe3"
+          "Blower 990 A",
+          "Blower 990 C",
+          "Blower 990 B"
         ],
         "minPercent": 0,
         "startPercent": 13,

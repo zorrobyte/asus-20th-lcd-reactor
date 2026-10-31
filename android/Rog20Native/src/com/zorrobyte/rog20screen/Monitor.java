@@ -120,7 +120,7 @@ final class Monitor {
         value(c, f1(s.ramUsedGb), "/ " + f0(s.ramTotalGb) + " GB", 880, 300, 130, TEXT, Align.LEFT);
         bar(c, 880, 340, 1440, 380, st.ease("ram", s.ramUsedGb / s.ramTotalGb), GOLD);
         label(c, "DIMM MAX", 880, 500, 50, DIM, Align.LEFT, false);
-        value(c, f0(s.dimmMax), "°C", 1440, 500, 80, heat(s.dimmMax, 35, 50, 65), Align.RIGHT);
+        value(c, f0(s.dimmMax), "°C", 1440, 500, 80, heat(s.dimmMax, 45, 70, 85) /* DDR5 scale: gold 70, red at the 85 C JEDEC limit (Gfx.DimmHeat) */, Align.RIGHT);
 
         card(c, 1532, 40, 2192, 560, "NETWORK");
         String[] down = rate(s.netDown), up = rate(s.netUp);

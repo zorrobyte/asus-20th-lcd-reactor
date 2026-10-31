@@ -5,17 +5,17 @@ namespace Rog20Monitor;
 
 /// <summary>
 /// The four DDR5 DIMMs beside the Ryujin, drawn standing in their slots. Each module's light bar, halo and edge
-/// take the colour of its own temperature (cool well under the SPD high limit of 55 °C, gold at it, red towards
-/// the 85 °C critical limit); RAM in use fills the chips of every module to one shared level (memory is
+/// take the colour of its own temperature on the DDR5 scale (Gfx.DimmHeat: cool through the 50s, gold at 70 °C, red at
+/// JEDEC's 85 °C operating limit); RAM in use fills the chips of every module to one shared level (memory is
 /// interleaved across the channels, so they fill together). The bottom screen has the usage figures with a
-/// five-minute history and the hottest DIMM with every module's headroom to the high limit. AIO only.
+/// five-minute history and the hottest DIMM with every module's headroom to the 85 °C limit. AIO only.
 /// </summary>
 public sealed class MemoryScene : IScene
 {
     private const int W = Panels.W, H = Panels.H;
 
-    /// <summary>SPD thermal sensor limits of the Kingston FURY modules, °C.</summary>
-    private const float SpdHigh = 55, SpdCrit = 85;
+    /// <summary>The DDR5 scale (Gfx): gold from <see cref="Warm"/>, red at the JEDEC operating limit.</summary>
+    private const float Warm = DimmWarm, Limit = DimmLimit;
 
     /// <summary>Left end of the temperature bars, °C.</summary>
     private const float ScaleLo = 20;
@@ -75,15 +75,15 @@ public sealed class MemoryScene : IScene
     private static readonly SKColor Ice = Lerp(Cool, Text, 0.55f);
 
     /// <summary>
-    /// Clean cyan at 30 °C brightening to ice by 50 °C (comfortable), gold at the SPD high limit, red at critical.
+    /// Clean cyan at 30 °C brightening to ice by 50 °C (comfortable), gold at 70 °C (warm), red at the 85 °C DDR5 limit.
     /// Avoids the muddy green a straight cyan-to-gold blend gives in the 40s, where these modules live.
     /// </summary>
     private static SKColor TempColor(float t)
     {
         if (float.IsNaN(t)) return Dim;
         if (t <= 50) return Lerp(Cool, Ice, Math.Clamp((t - 30) / 20, 0, 1));
-        if (t <= SpdHigh) return Lerp(Ice, Gold, (t - 50) / (SpdHigh - 50));
-        return Lerp(Gold, Hot, Math.Clamp((t - SpdHigh) / (SpdCrit - SpdHigh), 0, 1));
+        if (t <= Warm) return Lerp(Ice, Gold, (t - 50) / (Warm - 50));
+        return Lerp(Gold, Hot, Math.Clamp((t - Warm) / (Limit - Warm), 0, 1));
     }
 
     // ---------------------------------------------------------------- layout
@@ -159,7 +159,7 @@ public sealed class MemoryScene : IScene
         // Halo above the light bar, its strength following the temperature (none when unknown).
         if (known)
         {
-            float glow = 50 + 60 * Math.Clamp((temp - 30) / (SpdCrit - 30), 0, 1);
+            float glow = 50 + 60 * Math.Clamp((temp - 30) / (Limit - 30), 0, 1);
             var hc = new SKPoint(mid, r.Top + 14);
             p.Shader = SKShader.CreateRadialGradient(hc, 230, [heat.WithAlpha((byte)glow), heat.WithAlpha(0)], SKShaderTileMode.Clamp);
             c.DrawCircle(hc, 230, p);
@@ -370,17 +370,16 @@ public sealed class MemoryScene : IScene
 
         string head; SKColor headColor;
         if (!known) { head = "NO TEMPERATURE READING"; headColor = Dim; }
-        else if (hotTemp >= SpdCrit) { head = "AT CRITICAL LIMIT"; headColor = Hot; }
-        else if (hotTemp >= SpdHigh) { head = $"{F0(hotTemp - SpdHigh)}° OVER HIGH LIMIT"; headColor = TempColor(hotTemp); }
-        else { head = $"{F0(SpdHigh - hotTemp)}° HEADROOM TO HIGH LIMIT"; headColor = Text; }
+        else if (hotTemp >= Limit) { head = $"{F0(hotTemp - Limit)}° OVER DDR5 LIMIT"; headColor = Hot; }
+        else { head = $"{F0(Limit - hotTemp)}° HEADROOM TO 85° LIMIT"; headColor = hotTemp >= Warm ? TempColor(hotTemp) : Text; }
         Label(c, head, l, 412, 52, headColor, bold: true);
 
-        // Every module against the SPD limits.
+        // Every module against the DDR5 scale.
         float bl = l + 190, br = rr - 170;
-        float X(float t) => bl + Math.Clamp((t - ScaleLo) / (SpdCrit - ScaleLo), 0, 1) * (br - bl);
-        float xHigh = X(SpdHigh);
-        Label(c, "HIGH 55°", xHigh, 520, 44, GoldDim, SKTextAlign.Center, bold: true);
-        Label(c, "85°", br, 520, 44, Hot.WithAlpha(170), SKTextAlign.Center, bold: true);
+        float X(float t) => bl + Math.Clamp((t - ScaleLo) / (Limit - ScaleLo), 0, 1) * (br - bl);
+        float xHigh = X(Warm);
+        Label(c, $"WARM {Warm:0}°", xHigh, 520, 44, GoldDim, SKTextAlign.Center, bold: true);
+        Label(c, $"{Limit:0}°", br, 520, 44, Hot.WithAlpha(170), SKTextAlign.Center, bold: true);
 
         float rowTop = 580, rowP = n > 1 ? Math.Min(100, 300f / (n - 1)) : 0;
         if (n == 1) rowTop = 700;
@@ -392,12 +391,12 @@ public sealed class MemoryScene : IScene
             bool isHot = i == hot;
             Label(c, $"DIMM {i + 1}", l, y + 16, 48, isHot ? Gold : Dim, bold: true);
             var track = new SKRect(bl, y - 14, br, y + 14);
-            float f = float.IsNaN(t) ? 0 : (t - ScaleLo) / (SpdCrit - ScaleLo);
+            float f = float.IsNaN(t) ? 0 : (t - ScaleLo) / (Limit - ScaleLo);
             Bar(c, track, st.Ease($"mem.t{i}", f), float.IsNaN(t) ? Dim : TempColor(t));
             c.DrawLine(xHigh, y - 26, xHigh, y + 26, tick);
             Value(c, F0(t), "°C", rr, y + 22, 64, float.IsNaN(t) ? Dim : isHot ? TempColor(t) : Text, SKTextAlign.Right);
         }
 
-        Label(c, "SPD LIMITS  ·  HIGH 55°C  ·  CRITICAL 85°C", r.MidX, 996, 44, Dim, SKTextAlign.Center);
+        Label(c, "DDR5  ·  WARM 70°C  ·  LIMIT 85°C  ·  STABLE TO 75°C", r.MidX, 996, 44, Dim, SKTextAlign.Center);
     }
 }

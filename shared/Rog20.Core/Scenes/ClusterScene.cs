@@ -372,7 +372,7 @@ public sealed class ClusterScene : IScene
             ("RAM", F1(s.RamUsedGb), "GB", Text),
             ("NET", dv, du, Text),
             ("NVME", F0(drive), "°C", Warm(drive, 30, 55, 75)),
-            ("DIMM", F0(s.DimmMax), "°C", Warm(s.DimmMax, 35, 50, 65)),
+            ("DIMM", F0(s.DimmMax), "°C", Warm(s.DimmMax, DimmCool, DimmWarm, DimmLimit)),
         };
         float cw = r.Width / cells.Length, baseY = r.MidY + 34;
         for (int i = 0; i < cells.Length; i++)

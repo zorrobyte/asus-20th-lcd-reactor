@@ -249,6 +249,12 @@
                 </TextBlock>
             </Border>
             <Border Margin="0,0,0,20" Padding="18,12" CornerRadius="12" Background="{StaticResource GoldWash}" BorderBrush="{StaticResource GoldDim}"
+                    BorderThickness="1" Visibility="{Binding Fans.HasWarning, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Style="{StaticResource Caption}" Foreground="{StaticResource Text}" FontSize="13.5" TextWrapping="Wrap">
+                    <Run Text="Check the fan curves: " FontWeight="SemiBold" /><Run Text="{Binding Fans.Warning, Mode=OneWay}" />
+                </TextBlock>
+            </Border>
+            <Border Margin="0,0,0,20" Padding="18,12" CornerRadius="12" Background="{StaticResource GoldWash}" BorderBrush="{StaticResource GoldDim}"
                     BorderThickness="1" Visibility="{Binding Fans.HasEmptyText, Converter={StaticResource VisibleWhen}}">
                 <TextBlock Text="{Binding Fans.EmptyText}" Style="{StaticResource Caption}" Foreground="{StaticResource Text}" FontSize="13.5" />
             </Border>
@@ -366,7 +372,7 @@
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Sensor (LibreHardwareMonitor identifier)" Style="{StaticResource FieldLabel}" />
                                 <TextBox Text="{Binding Sensor, UpdateSourceTrigger=LostFocus}" Style="{StaticResource TextField}" FontFamily="{StaticResource Mono}"
-                                         FontSize="12.5" ToolTip="As Rog20Monitor --list-sensors shows it, e.g. /amdcpu/0/temperature/2" />
+                                         FontSize="12.5" ToolTip="As Rog20Monitor --list-sensors shows it, e.g. /amdcpu/0/temperature/2. For drives, prefer the slot or serial alias it lists (/nvme/slot:…/temperature/0): drive numbers shift when a drive is added or removed." />
                             </StackPanel>
                             <Button Grid.Column="3" Style="{StaticResource BtnIcon}" Content="&#xE74D;" Command="{Binding RemoveMe}" ToolTip="Delete this curve"
                                     VerticalAlignment="Bottom" Margin="8,0,0,0" />

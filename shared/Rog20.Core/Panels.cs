@@ -144,7 +144,7 @@ public static partial class Panels
         Value(c, $"{F1(s.RamUsedGb)}", $"/ {F0(s.RamTotalGb)} GB", 880, 300, 130, Text);
         Bar(c, new SKRect(880, 340, 1440, 380), st.Ease("ram", s.RamUsedGb / s.RamTotalGb), Gold);
         Label(c, "DIMM MAX", 880, 500, 50, Dim);
-        Value(c, F0(s.DimmMax), "°C", 1440, 500, 80, Heat(s.DimmMax, 35, 50, 65), SKTextAlign.Right);
+        Value(c, F0(s.DimmMax), "°C", 1440, 500, 80, DimmHeat(s.DimmMax), SKTextAlign.Right);
 
         var net = new SKRect(1532, 40, 2192, 560);
         Card(c, net, "NETWORK");

@@ -134,7 +134,8 @@ if (fansTestSecs > 0)
             var st = test.Status();
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + string.Join("  ", st.Channels.Select(c => $"{c.Name} {c.Target:0}>{c.Duty:0}/{c.Reported:0}% {c.Rpm:0}rpm"))
                               + (st.Error != null ? $"  ERROR {st.Error}" : ""));
-            Console.WriteLine("         " + string.Join("  ", st.Curves.Select(c => $"{c.Name} {c.Temp:0.0}({c.Used:0.0})>{c.Output:0}")));
+            Console.WriteLine("         " + string.Join("  ", st.Curves.Select(c => $"{c.Name} {c.Temp:0.0}({c.Used:0.0})>{c.Output:0}" + (c.Health == "ok" ? "" : $" [{c.Health}]"))));
+        if (st.Warning != null) Console.WriteLine("         warning: " + st.Warning);
         }
         Thread.Sleep(250);
     }

@@ -446,13 +446,13 @@ public sealed class RyzenScene : IScene
                 chip.Style = SKPaintStyle.Stroke;
                 chip.StrokeWidth = 4;
                 c.DrawRoundRect(cr, 10, 10, chip);
-                Label(c, F0(temps[i]) + "°", cr.MidX, cr.MidY + 20, 56, Heat(temps[i], 25, 50, 75), SKTextAlign.Center, bold: true);
+                Label(c, F0(temps[i]) + "°", cr.MidX, cr.MidY + 20, 56, DimmHeat(temps[i]), SKTextAlign.Center, bold: true);
             }
         }
         else
         {
             Label(c, "DIMM MAX", l, mc.Bottom - 50, 44, Dim);
-            Value(c, F0(s.DimmMax), "°C", rr, mc.Bottom - 50, 72, Heat(s.DimmMax, 30, 55, 75), SKTextAlign.Right);
+            Value(c, F0(s.DimmMax), "°C", rr, mc.Bottom - 50, 72, DimmHeat(s.DimmMax), SKTextAlign.Right);
         }
 
         // Uncore: what the package draws beyond its cores (SoC, fabric, memory controller).

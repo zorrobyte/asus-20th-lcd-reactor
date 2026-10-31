@@ -63,6 +63,9 @@ public sealed class FansModel : Observable
     public bool Active => _status?.Active == true;
     public string? Error => _status?.Error;
     public bool HasError => !string.IsNullOrEmpty(_status?.Error);
+    /// <summary>Fan control runs, but a curve's sensor is missing or failed (see FanStatus.Warning).</summary>
+    public string? Warning => _status?.Warning;
+    public bool HasWarning => !string.IsNullOrEmpty(_status?.Warning);
 
     /// <summary>Why there are no live values, or empty when there are.</summary>
     public string EmptyText =>
@@ -86,7 +89,7 @@ public sealed class FansModel : Observable
         : HasError ? Error!
         : $"{Channels.Count} fans on curves";
 
-    private void RaiseState() => Raise(nameof(HasStatus), nameof(Active), nameof(Error), nameof(HasError), nameof(EmptyText),
+    private void RaiseState() => Raise(nameof(HasStatus), nameof(Active), nameof(Error), nameof(HasError), nameof(Warning), nameof(HasWarning), nameof(EmptyText),
         nameof(HasEmptyText), nameof(StateText), nameof(Summary), nameof(SummaryDetail));
 
     // ---------------------------------------------------------------- load / status
@@ -370,6 +373,8 @@ public sealed class FanCurveModel : Observable
     {
         ["amdcpu" or "intelcpu", ..] => "CPU",
         ["gpu-nvidia" or "gpu-amd" or "gpu-intel", ..] => "GPU",
+        ["nvme", var n, ..] when n.StartsWith("sn:", StringComparison.OrdinalIgnoreCase) => $"NVME …{(n.Length > 7 ? n[^4..] : n[3..])}",
+        ["nvme", var n, ..] when n.StartsWith("slot:", StringComparison.OrdinalIgnoreCase) => "NVME SLOT",
         ["nvme", var n, ..] => $"NVME {n}",
         ["memory", "dimm", ..] => "RAM",
         [var kind, ..] => kind.ToUpperInvariant(),
@@ -397,7 +402,13 @@ public sealed class FanCurveModel : Observable
     public bool HasLive => _status != null && !float.IsNaN(_status.Temp);
     public string TempText => float.IsNaN(Temp) ? "—" : $"{Temp:0.0} °C";
     public string OutputText => FansModel.Pct(Output);
-    public string LiveText => HasLive ? $"{TempText}  →  {OutputText}" : "no reading";
+    public string LiveText => _status?.Health switch
+    {
+        "missing" => "no such sensor: left out",
+        "failed" => "sensor stopped: full speed",
+        "held" => $"{TempText} (held)  →  {OutputText}",
+        _ => HasLive ? $"{TempText}  →  {OutputText}" : "no reading",
+    };
 
     public void Update(FanCurveStatus? s)
     {

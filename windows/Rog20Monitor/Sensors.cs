@@ -40,12 +40,18 @@ public sealed class Sensors : IDisposable
     // ROG20_DEMO: synthetic readings; LibreHardwareMonitor and its driver are never opened.
     private readonly Stopwatch? _demo = EngineHost.DemoMode != null ? Stopwatch.StartNew() : null;
 
+    private readonly DriveIds _driveIds;
+
     public Sensors()
     {
+        _driveIds = new DriveIds(id => _pc.Hardware.FirstOrDefault(h => h.Identifier.ToString() == id)?.Name);
         if (_demo == null) _pc.Open();
     }
 
-    /// <summary>Every sensor LibreHardwareMonitor sees, one line each (--list-sensors), for finding names to map.</summary>
+    /// <summary>
+    /// Every sensor LibreHardwareMonitor sees, one line each (--list-sensors), for finding names to map; drives also
+    /// get their slot and serial aliases (DriveIds.cs), which stay right when drives are added or removed.
+    /// </summary>
     public IEnumerable<string> ListAll()
     {
         foreach (var hw in _pc.Hardware.SelectMany(h => new[] { h }.Concat(h.SubHardware)))
@@ -53,6 +59,9 @@ public sealed class Sensors : IDisposable
             hw.Update();
             foreach (var x in hw.Sensors.OrderBy(x => x.SensorType).ThenBy(x => x.Name))
                 yield return $"{hw.HardwareType,-12} {hw.Name,-40} {x.SensorType,-12} {x.Name,-36} {x.Value,-12} {x.Identifier}";
+            if (hw.HardwareType == HardwareType.Storage)
+                foreach (var alias in _driveIds.AliasesOf(hw.Identifier.ToString()))
+                    yield return $"{hw.HardwareType,-12} {hw.Name,-40} {"Alias",-12} {"(stable name; append /temperature/0)",-36} {"",-12} {alias}";
         }
     }
 
@@ -67,17 +76,28 @@ public sealed class Sensors : IDisposable
     /// ("/amdcpu/0/temperature/2"); NaN if there's no such sensor or it has no value. Not thread-safe against
     /// <see cref="Read"/>: call it from the sensor loop.
     /// </summary>
-    public float Value(string identifier)
+    public float Value(string identifier) => TryValue(identifier, out var v) ? v : float.NaN;
+
+    /// <summary>
+    /// Like <see cref="Value"/>, but says whether the sensor exists at all: true with NaN is a sensor that's there
+    /// but has no reading, false is no such sensor (or a drive alias that matches no drive). Fan control tells the
+    /// two apart (Cooling.cs, <see cref="CurveSensors"/>).
+    /// </summary>
+    public bool TryValue(string identifier, out float value)
     {
-        if (_demo != null) return float.NaN;
+        value = float.NaN;
+        if (_demo != null) return false;
+        if (_driveIds.Resolve(identifier.Trim()) is not { } id) return false;
         // Rebuilt when an unknown id is asked for (hardware appeared late), at most every 10 s.
-        if (_byId == null || !_byId.ContainsKey(identifier) && DateTime.UtcNow - _byIdBuilt > TimeSpan.FromSeconds(10))
+        if (_byId == null || !_byId.ContainsKey(id) && DateTime.UtcNow - _byIdBuilt > TimeSpan.FromSeconds(10))
         {
             _byIdBuilt = DateTime.UtcNow;
             _byId = _pc.Hardware.SelectMany(h => new[] { h }.Concat(h.SubHardware)).SelectMany(h => h.Sensors)
                 .GroupBy(x => x.Identifier.ToString()).ToDictionary(g => g.Key, g => g.First());
         }
-        return _byId.TryGetValue(identifier, out var sensor) && sensor.Value is { } v ? v : float.NaN;
+        if (!_byId.TryGetValue(id, out var sensor)) return false;
+        if (sensor.Value is { } v) value = v;
+        return true;
     }
 
     public Snapshot Read()

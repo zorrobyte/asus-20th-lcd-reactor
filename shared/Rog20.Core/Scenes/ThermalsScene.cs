@@ -124,7 +124,7 @@ public sealed partial class ThermalsScene : IScene
         ts.Sensors[n++] = Make("gpu", "CORE", s.GpuTemp, 35, 65, 85, 95);
         ts.Sensors[n++] = Make("gpumem", "MEMORY", s.GpuMemJunction, 40, 80, 100, 110);
         ts.GpuEnd = n;
-        ts.Sensors[n++] = Make("dimm", "DIMM", s.DimmMax, 35, 50, 65, 85);
+        ts.Sensors[n++] = Make("dimm", "DIMM", s.DimmMax, DimmCool, DimmWarm, DimmLimit, DimmExtended);
 
         var drives = s.Drives;
         if (!ReferenceEquals(drives, ts.DrivesSeen))

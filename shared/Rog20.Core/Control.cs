@@ -112,6 +112,9 @@ public sealed class FanStatus
     /// <summary>Why fan control isn't working, or null.</summary>
     public string? Error;
 
+    /// <summary>Fan control works but something's off (a curve's sensor is missing and the curve is left out), or null.</summary>
+    public string? Warning;
+
     public List<FanChannelStatus> Channels = [];
     public List<FanCurveStatus> Curves = [];
 }
@@ -133,6 +136,9 @@ public sealed class FanCurveStatus
 
     /// <summary>The sensor now, the temperature the curve follows after hysteresis, and its output in percent.</summary>
     public float Temp = float.NaN, Used = float.NaN, Output = float.NaN;
+
+    /// <summary>"ok", "held" (last reading standing in), "failed" (full speed) or "missing" (left out); see SensorHealth.</summary>
+    public string Health = "ok";
 }
 
 public sealed class RgbStatus

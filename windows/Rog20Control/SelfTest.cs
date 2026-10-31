@@ -93,6 +93,32 @@ public static class SelfTest
             && EntryModel.ParseDuration("x") == null);
         Check("duration text", EntryModel.Duration(30) == "30 s" && EntryModel.Duration(90) == "1 min 30 s" && EntryModel.Duration(3600) == "1 h");
 
+        // Fan sensors that go missing (2026-10-31: a removed drive renumbered the rest; the blower sat at 100 %)
+        static SensorReading R(string id, float v) => new(id, true, v);
+        static SensorReading Gone(string id) => new(id, false, float.NaN);
+        var never = new CurveSensors();
+        Check("a sensor never seen is left out, not full speed", float.IsNaN(never.Temp([Gone("/nvme/5/temperature/0")], 0))
+            && never.Health == SensorHealth.Missing && never.Missing.SequenceEqual(["/nvme/5/temperature/0"]));
+        var drop = new CurveSensors();
+        drop.Temp([R("a", 50)], 0);
+        Check("a sensor that stops reading holds its last value briefly", drop.Temp([R("a", float.NaN)], 5) == 50 && drop.Health == SensorHealth.Held);
+        Check("then fails safe to full speed", float.IsNaN(drop.Temp([R("a", float.NaN)], 5 + CurveSensors.HoldSeconds + 1)) && drop.Health == SensorHealth.Failed);
+        var vanish = new CurveSensors();
+        vanish.Temp([R("a", 50)], 0);
+        Check("a sensor that disappears mid-run fails safe (not left out)", float.IsNaN(vanish.Temp([Gone("a")], 60)) && vanish.Health == SensorHealth.Failed);
+        Check("and recovers when it reads again", vanish.Temp([R("a", 41)], 61) == 41 && vanish.Health == SensorHealth.Ok);
+        var list = new CurveSensors();
+        Check("a list uses the hottest member that reads", list.Temp([R("a", 40), R("b", float.NaN), Gone("c"), R("d", 47)], 0) == 47
+            && list.Health == SensorHealth.Ok && list.Missing.SequenceEqual(["c"]));
+        var outs = new Dictionary<string, double?> { ["gpu"] = 0, ["d1"] = 15, ["gone"] = null, ["gone2"] = null };
+        Check("a channel ignores left-out curves", FanMath.ChannelTarget(new FanChannel { Curves = ["gpu", "d1", "gone"] }, outs, out bool b1) == 15 && !b1);
+        Check("a channel with every curve left out runs full speed", FanMath.ChannelTarget(new FanChannel { Curves = ["gone", "gone2"] }, outs, out bool b2) == 100 && b2);
+        Check("an unknown curve name still means full speed", FanMath.ChannelTarget(new FanChannel { Curves = ["gpu", "typo"] }, outs, out _) == 100);
+        Check("a channel without curves runs full speed", FanMath.ChannelTarget(new FanChannel(), outs, out _) == 100);
+        var rig = FanSettings.Rig();
+        Check("the rig's drive curves use slot aliases", rig.Curves.Where(c => c.Sensor.Contains("/nvme/")).All(c => c.Sensor.Contains("/nvme/slot:"))
+            && rig.Channels.All(ch => ch.Curves.All(n => rig.Curves.Any(c => c.Name == n))));
+
         // Fans and RGB editors
         Check("number parsing", FansModel.Parse("35") == 35 && FansModel.Parse("35,5 %") == 35.5 && FansModel.Parse("12 s") == 12 && FansModel.Parse("x") == null);
         Check("hex colours", ColorPicker.ParseHex("#E5B544") is { R: 0xE5, G: 0xB5, B: 0x44 } && ColorPicker.ParseHex("0f0") is { G: 0xFF, R: 0 }

@@ -28,6 +28,16 @@ public static class Gfx
     }
 
     /// <summary>Cool below <paramref name="lo"/>, gold around <paramref name="mid"/>, red at <paramref name="hi"/>.</summary>
+    /// <summary>
+    /// The DIMM temperature scale everywhere: JEDEC DDR5's normal operating limit is 85 °C (refresh doubles above
+    /// it, up to 95 °C extended), so a DIMM is cool up to 45 °C, gold ("warm") at 70 °C and red only at the 85 °C
+    /// limit. This rig's RAM is stress-tested stable at 75 °C. (The modules' SPD sensors raise a "high" event at 55 °C;
+    /// that's an alert threshold, not a limit, and once made 59 °C look red.)
+    /// </summary>
+    public const float DimmCool = 45, DimmWarm = 70, DimmLimit = 85, DimmExtended = 95;
+
+    public static SKColor DimmHeat(float v) => Heat(v, DimmCool, DimmWarm, DimmLimit);
+
     public static SKColor Heat(float v, float lo, float mid, float hi)
     {
         if (float.IsNaN(v)) return Dim;
