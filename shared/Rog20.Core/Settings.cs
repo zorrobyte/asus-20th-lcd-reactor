@@ -83,6 +83,9 @@ public sealed class EngineSettings
     /// <summary>RGB lighting through OpenRGB (Lighting.cs).</summary>
     public RgbSettings Rgb { get; set; } = new();
 
+    /// <summary>Keyboard roller/dial remapping (Input.cs).</summary>
+    public InputSettings Input { get; set; } = new();
+
     /// <summary>The default rotation: the monitor for 30 s, then the animated theme for 30 s.</summary>
     public static ScreenSettings Rotation(string theme) => new()
     {
@@ -115,6 +118,7 @@ public sealed class EngineSettings
         Scale = float.IsNaN(Scale) ? 0.5f : Math.Clamp(Scale, 0.25f, 1f);
         Fans = (Fans ?? FanSettings.Rig()).Normalize();
         Rgb = (Rgb ?? new RgbSettings()).Normalize();
+        Input = (Input ?? new InputSettings()).Normalize();
         return this;
     }
 
